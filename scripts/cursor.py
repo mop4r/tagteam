@@ -158,15 +158,11 @@ def _quando(ms, padrao):
     return padrao
 
 
-def ler_conversa(pasta):
-    """Conversa do Cursor -> Conversa (usuario / assistente), como o claude_jsonl monta a do Claude."""
-    meta, _m, blobs = _ler(pasta)
-    with open(os.path.join(pasta, "meta.json"), encoding="utf-8") as f:
-        mj = json.load(f)
-    criada = _quando(meta.get("createdAt"), datetime.now(timezone.utc))
-    conv = Conversa(sessao=str(meta.get("agentId", os.path.basename(pasta))), cwd=str(mj.get("cwd") or ""))
+def turnos_dos_brutos(brutos, blobs, criada):
+    """[Turno] dos turnos do agente do Cursor (o mesmo protobuf no CLI e no app 3.32+): pergunta no campo 1, passos da
+    resposta no campo 2. blobs: {id hex: bytes} (ou qualquer coisa com .get e `in`)."""
     turnos = []
-    for turno in _turnos_brutos(meta, blobs):
+    for turno in brutos:
         partes = pb.ler(turno)
         pergunta = next((blobs.get(v.hex()) for c, t, v in partes if c == 1 and t == 2), None)
         if pergunta:
@@ -180,7 +176,18 @@ def ler_conversa(pasta):
             turnos.append(Turno("assistente", "\n\n".join(resposta), turnos[-1].quando if turnos else criada))
     for t in turnos:
         t.texto = _cortar(t.texto)
-    conv.turnos = turnos
+    return turnos
+
+
+def ler_conversa(pasta):
+    """Conversa do Cursor -> Conversa (usuario / assistente), como o claude_jsonl monta a do Claude."""
+    meta, _m, blobs = _ler(pasta)
+    with open(os.path.join(pasta, "meta.json"), encoding="utf-8") as f:
+        mj = json.load(f)
+    criada = _quando(meta.get("createdAt"), datetime.now(timezone.utc))
+    conv = Conversa(sessao=str(meta.get("agentId", os.path.basename(pasta))), cwd=str(mj.get("cwd") or ""))
+    conv.turnos = turnos_dos_brutos(_turnos_brutos(meta, blobs), blobs, criada)
+    turnos = conv.turnos
     nome = meta.get("name") if isinstance(meta.get("name"), str) else ""
     primeiro = next((t.texto for t in turnos if t.papel == "usuario"), "")
     titulo = nome if nome and nome != NOME_PADRAO else (primeiro.splitlines()[0] if primeiro else "")
@@ -304,6 +311,21 @@ def _gravar_pasta(pasta, blobs, meta, marca_dados, meta_json, atualizada):
 
 def gravar_conversa(conv, cwd, molde, aid, titulo, fonte):
     """Grava a conversa como do CLI do Cursor em ~/.cursor/chats/<md5(cwd)>/<aid>/. Devolve a pasta."""
+    blobs, raiz, criada, atualizada, n_turnos = montar_blobs(
+        conv, cwd, molde, ("file:///app/backend/server/" + _codificar(cwd)).encode())
+    meta = {"agentId": aid, "latestRootBlobId": raiz, "name": titulo, "mode": "default",
+            "isRunEverything": False, "createdAt": criada, "blobEncryptionKey": secrets.token_hex(32)}
+    pasta = os.path.join(pasta_do_cwd(cwd), aid)
+    meta_json = {"schemaVersion": 1, "createdAtMs": criada, "hasConversation": True, "updatedAtMs": atualizada,
+                 "cwd": cwd, **({"title": titulo} if titulo else {})}
+    _gravar_pasta(pasta, blobs, meta, {**fonte, "turnos": n_turnos}, meta_json, atualizada)
+    return pasta
+
+
+def montar_blobs(conv, cwd, molde, pasta_uri):
+    """Os blocos da conversa no formato do agente do Cursor (o mesmo no CLI e no app 3.32+): ({id hex: bytes}, id hex
+    da raiz, criada ms, atualizada ms, turnos). pasta_uri vai no campo 9 da raiz (o CLI e o app usam formas
+    diferentes)."""
     blobs = {}
 
     def guardar(dados):
@@ -335,18 +357,12 @@ def gravar_conversa(conv, cwd, molde, aid, titulo, fonte):
     raiz_campos = [[1, 2, h] for h in historico] + [[8, 2, guardar(pb.gravar([[1, 2, t]]))] for t in turnos]
     for campo, tipo, v in molde["raiz"]:
         if campo == 9:
-            v = ("file:///app/backend/server/" + _codificar(cwd)).encode()
+            v = pasta_uri
         raiz_campos.append([campo, tipo, v])
     criada, atualizada = _datas_conversa(conv, agora)
     raiz_campos += [[26, 0, atualizada], [38, 2, str(uuid.uuid4()).encode()]]
     raiz = guardar(pb.gravar(raiz_campos))
-    meta = {"agentId": aid, "latestRootBlobId": raiz.hex(), "name": titulo, "mode": "default",
-            "isRunEverything": False, "createdAt": criada, "blobEncryptionKey": secrets.token_hex(32)}
-    pasta = os.path.join(pasta_do_cwd(cwd), aid)
-    meta_json = {"schemaVersion": 1, "createdAtMs": criada, "hasConversation": True, "updatedAtMs": atualizada,
-                 "cwd": cwd, **({"title": titulo} if titulo else {})}
-    _gravar_pasta(pasta, blobs, meta, {**fonte, "turnos": len(turnos)}, meta_json, atualizada)
-    return pasta
+    return blobs, raiz.hex(), criada, atualizada, len(turnos)
 
 
 def _codificar(cwd):

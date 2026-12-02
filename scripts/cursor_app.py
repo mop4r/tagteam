@@ -11,6 +11,7 @@ Regras: so com o app fechado (aberto, ele guarda o estado em memoria e sobrescre
 (composerData._v em VERSOES); so pastas que o app ja conhece (as mesmas que o importador nativo olharia); o id da
 conversa sai da sessao e da versao (uuid5), para estado perdido nao duplicar.
 """
+import base64
 import copy
 import json
 import os
@@ -203,14 +204,33 @@ def montar(conv, cid, wid, ident, molde, agora_ms):
     return linha, kv
 
 
-def gravar(c, conv, cid, wid, ident, molde, agora_ms):
-    """Grava (ou regrava por inteiro) a conversa no banco do app, numa transacao so. Devolve quantas mensagens tem."""
+def raiz_do_agente(conv, cwd, molde_cli):
+    """({chave agentKv:blob:<hex>: bytes}, conversationState) da conversa no formato do agente do Cursor. O app 3.32+
+    so migra para o agent host a conversa que tem essa raiz ("~" + base64 do protobuf; sem ela: listing:no-head)."""
+    blobs, raiz, _c, _a, _n = cursor.montar_blobs(conv, cwd, molde_cli, ("file:///" + cwd.replace("\\", "/")).encode())
+    return {"agentKv:blob:" + h: b for h, b in blobs.items()}, "~" + base64.b64encode(blobs[raiz]).decode("ascii")
+
+
+def tem_raiz(c, cid):
+    dados = _valor(c, f"composerData:{cid}")
+    return isinstance(dados, dict) and bool(dados.get("conversationState"))
+
+
+def gravar(c, conv, cid, wid, ident, molde, agora_ms, molde_cli=None, cwd=None):
+    """Grava (ou regrava por inteiro) a conversa no banco do app, numa transacao so. Devolve quantas mensagens tem.
+    Com molde_cli (molde do CLI do Cursor) e cwd, grava tambem a raiz do agente, para o app 3.32+ migrar."""
     linha, kv = montar(conv, cid, wid, ident, molde, agora_ms)
+    blocos = {}
+    if molde_cli and cwd:
+        blocos, kv[f"composerData:{cid}"]["conversationState"] = raiz_do_agente(conv, cwd, molde_cli)
     with c:
         apagar(c, cid, commit=False)
         c.execute(INSERIR_HEADER, linha)
         c.executemany("insert into cursorDiskKV(key, value) values (?, ?)",
                       [(k, json.dumps(v, ensure_ascii=False)) for k, v in kv.items()])
+        # blocos sao por conteudo (sha256) e podem ser de outra conversa: so acrescenta, nunca apaga
+        c.executemany("insert or ignore into cursorDiskKV(key, value) values (?, ?)",
+                      [(k, sqlite3.Binary(v)) for k, v in blocos.items()])
     return sum(1 for k in kv if k.startswith("bubbleId:"))
 
 

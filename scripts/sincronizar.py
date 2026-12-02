@@ -46,6 +46,7 @@ import codex  # noqa: E402
 import config  # noqa: E402
 import cursor  # noqa: E402
 import cursor_app  # noqa: E402
+import cursor_host  # noqa: E402
 import grok  # noqa: E402
 import linhagem  # noqa: E402
 import para_claude  # noqa: E402
@@ -1133,15 +1134,19 @@ def para_cursor_app(a, estado, cont):
     if not os.path.isfile(cursor.banco_app()):
         return
     alvos = _sessoes_para_app(a, time.time())
-    if not alvos:
-        return
+    if not alvos and not (cursor_host.existe() and estado["importadas_cursor_app"]):
+        return                                           # no app 3.32+ as copias antigas ainda podem precisar da raiz
     if cursor_app.app_aberto():
         cont["c>ua app_aberto"] += 1             # aberto, o app sobrescreveria: fica para a proxima rodada
         return
+    liberar = set()
     c = cursor_app.abrir()
     try:
         cursor_app.conferir_formato(c)
-        ctx = {"projetos": cursor_app.projetos(c), "molde": None}
+        ctx = {"projetos": cursor_app.projetos(c), "molde": None, "liberar": liberar,
+               "molde_cli": cursor.achar_molde(MOLDE_CURSOR) if cursor_host.existe() else None}
+        if ctx["molde_cli"]:
+            alvos += _copias_sem_raiz(a, estado, c, {s for _c, s in alvos})
         for caminho, sessao in alvos:
             try:
                 _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao)
@@ -1155,6 +1160,49 @@ def para_cursor_app(a, estado, cont):
         print(f"app do Cursor com formato desconhecido ({e}); nada gravado nele", file=sys.stderr)
     finally:
         c.close()
+    _liberar_para_migrar(cont, liberar)
+
+
+def _copias_sem_raiz(a, estado, c, ja):
+    """(caminho, sessao) das copias que o TagTeam gravou antes do app 3.32 (sem a raiz do agente) e que ainda estao so
+    no banco antigo: entram na rodada mesmo fora da janela, uma vez, para o app conseguir migrar todas."""
+    saida = []
+    for sessao, rec in estado["importadas_cursor_app"].items():
+        if (sessao in ja or not isinstance(rec, dict) or not cursor.ID_RE.match(str(rec.get("id")))
+                or _fora_do_filtro(a, sessao) or cursor_host.migrada(rec["id"]) or cursor_host.ja_vista(rec["id"])
+                or cursor_app.mensagens(c, rec["id"]) is None or cursor_app.tem_raiz(c, rec["id"])):
+            continue
+        caminho = para_claude.achar_sessao(sessao)
+        if caminho:
+            saida.append((caminho, sessao))
+    return saida
+
+
+def _liberar_para_migrar(cont, ids):
+    """App 3.32+: as copias gravadas (com raiz) saem do "left" do registro de migracao, para o app levar ao agent host
+    na proxima abertura. So com o app ainda fechado (ele regrava o registro)."""
+    if not ids or cursor_app.app_aberto():
+        return
+    try:
+        n = cursor_host.liberar(ids)
+    except OSError as e:
+        cont["erro"] += 1
+        print(f"registro de migracao do app do Cursor: {type(e).__name__}: {e}", file=sys.stderr)
+        return
+    if n:
+        cont["c>ua liberadas_para_migrar"] += n
+
+
+def _situacao_no_app(c, rec):
+    """Onde esta a copia: ("host", None) migrada para o agent host (app 3.32+); ("legado", mensagens) so no
+    state.vscdb; (None, None) apagada no app (inclusive depois de migrada: o registro lembra e ela nao volta)."""
+    if cursor_host.existe():
+        if cursor_host.migrada(rec["id"]):
+            return "host", None
+        if cursor_host.ja_vista(rec["id"]):
+            return None, None
+    msgs = cursor_app.mensagens(c, rec["id"])
+    return ("legado" if msgs is not None else None), msgs
 
 
 def _molde_app(c, estado, ctx):
@@ -1180,11 +1228,12 @@ def _molde_app(c, estado, ctx):
     return ctx["molde"] or None
 
 
-def _app_sem_mudanca(a, rec, agora_msgs, fonte):
-    """Motivo para nao mexer na copia que ja esta no app (apagada la, ou a fonte nao mudou), ou None."""
-    if rec and agora_msgs is None and not a.forcar:
+def _app_sem_mudanca(a, rec, onde, fonte, sem_raiz=False):
+    """Motivo para nao mexer na copia que ja esta no app (apagada la, ou a fonte nao mudou), ou None. Copia sem a raiz
+    do agente num app 3.32+ e regravada mesmo sem mudanca (sem ela o app nao migra)."""
+    if rec and onde is None and not a.forcar:
         return "apagadas_no_app"
-    if rec and (rec.get("fonte_tamanho"), rec.get("fonte_mtime")) == fonte and not a.forcar:
+    if rec and not sem_raiz and (rec.get("fonte_tamanho"), rec.get("fonte_mtime")) == fonte and not a.forcar:
         return "espelhos" if rec.get("origem_nativa") else "iguais"
     return None
 
@@ -1202,8 +1251,9 @@ def _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao):
     imp = estado["importadas_cursor_app"]
     fonte = linhagem.marca_arquivo(caminho)
     rec = imp.get(sessao)
-    agora_msgs = cursor_app.mensagens(c, rec["id"]) if rec else None
-    motivo = _app_sem_mudanca(a, rec, agora_msgs, fonte)
+    onde, agora_msgs = _situacao_no_app(c, rec) if rec else (None, None)
+    sem_raiz = bool(ctx.get("molde_cli") and onde == "legado" and not cursor_app.tem_raiz(c, rec["id"]))
+    motivo = _app_sem_mudanca(a, rec, onde, fonte, sem_raiz)
     conv = None if motivo else claude_jsonl.ler_conversa(caminho, sessao)
     motivo = motivo or _app_fica_de_fora(conv, sessao, estado)
     if motivo:
@@ -1220,25 +1270,39 @@ def _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao):
         return
     nativa = bool(rec and rec.get("origem_nativa"))
     continuada = False
-    if rec is not None and agora_msgs is not None:
+    if rec is not None and onde == "host":
+        _, _assin, perguntas = cursor_host.ler(rec["id"])
+        continuada = perguntas > rec.get("perguntas", perguntas)
+    elif rec is not None and agora_msgs is not None:
         if rec.get("assin_sync"):
             _, assin_agora = cursor.ler_conversa_app(rec["id"])
             continuada = agora_msgs > rec["mensagens"] or assin_agora != rec["assin_sync"]
         else:
             continuada = agora_msgs > rec["mensagens"]
-    versao = (rec["versao"] + 1 if continuada else rec["versao"]) if rec else 0
+    # ja migrada para o agent host: o app nao migra o mesmo id de novo, entao a atualizacao vai com id novo
+    versao = (rec["versao"] + 1 if continuada or onde == "host" else rec["versao"]) if rec else 0
     rotulo = "c>ua versao_nova" if continuada else "c>ua atualizadas" if rec else "c>ua criadas"
     cont[rotulo] += 1
     if a.seco:
         print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
         return
     cid = cursor_app.id_para_sessao(sessao, versao)
-    qtd = cursor_app.gravar(c, conv, cid, projeto[0], projeto[1], molde, int(time.time() * 1000))
-    if nativa and not continuada and cid != rec["id"]:
+    cwd = cwd_local(conv.cwd)
+    qtd = cursor_app.gravar(c, conv, cid, projeto[0], projeto[1], molde, int(time.time() * 1000),
+                            molde_cli=ctx.get("molde_cli"), cwd=cwd)
+    if ctx.get("molde_cli"):
+        ctx["liberar"].add(cid)
+    if rec and not continuada and cid != rec["id"]:      # a copia antiga (nao continuada) sai: sem duplicar
         cursor_app.apagar(c, rec["id"])
-        estado["exportadas_cursor"].pop(rec["id"], None)
+        if onde == "host":
+            if nativa:                                   # conversa feita no app: copia de seguranca por 7 dias
+                linhagem.arquivar_substituida(PASTA_ESTADO, "cursor-app", rec["id"], cursor_host._pasta(rec["id"]))
+            cursor_host.apagar(rec["id"])
+        if nativa:
+            estado["exportadas_cursor"].pop(rec["id"], None)
     imp[sessao] = {"id": cid, "versao": versao, "mensagens": qtd, "fonte_tamanho": fonte[0], "fonte_mtime": fonte[1],
-                   "turnos_claude": len(conv.turnos)}
+                   "turnos_claude": len(conv.turnos),
+                   "perguntas": sum(1 for t in conv.turnos if t.papel == "usuario" and t.texto.strip())}
     gravar_estado(estado)
 
 
@@ -1281,7 +1345,8 @@ def _cursor_exportar(ctx, aid, assin, ler, ramo=False, extra_imp=None):
     elif de == "app" and extra_imp and ID_RE.match(aid):
         estado["importadas_cursor_app"][sessao] = {
             "id": aid, "versao": 0, "mensagens": extra_imp["mensagens"], "fonte_tamanho": st_s[0],
-            "fonte_mtime": st_s[1], "turnos_claude": len(conv.turnos), "assin_sync": assin, "origem_nativa": True}
+            "fonte_mtime": st_s[1], "turnos_claude": len(conv.turnos), "assin_sync": assin, "origem_nativa": True,
+            **({"perguntas": extra_imp["perguntas"]} if "perguntas" in extra_imp else {})}
     gravar_estado(estado)
     novas.add(sessao)
 
@@ -1358,9 +1423,10 @@ def cursor_para_claude(a, estado, cont, novas):
         print(f"erro ao ler as conversas do app do Cursor: {type(e).__name__}: {e}", file=sys.stderr)
         do_app = []
     copias = {r["id"]: r for r in estado["importadas_cursor_app"].values()}
+    host = cursor_host.existe()
     for cid, dados in do_app:
-        if _cursor_pular_filtro(a, cid):
-            continue
+        if _cursor_pular_filtro(a, cid) or (host and cursor_host.migrada(cid)):
+            continue                                     # migrada: quem vale e a sessao do agent host (abaixo)
         if _copia_nao_continuada(cid, dados, copias):
             cont["u>c espelhos"] += 1                    # copia do Claude gravada pelo TagTeam, ninguem continuou
             continue
@@ -1380,6 +1446,54 @@ def cursor_para_claude(a, estado, cont, novas):
         except (OSError, ValueError, KeyError, sqlite3.Error) as e:
             cont["erro"] += 1
             print(f"erro na conversa {cid} (app do cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)
+
+
+    if host:
+        _host_para_claude(ctx, copias)
+
+
+def _avancar_de_cursor_host(ctx, sid, assin, perguntas, conv):
+    """Fast-forward quando copia do Claude foi continuada no app 3.32+ (agent host). Devolve (tratado, divergiu)."""
+    imp_ua = ctx["estado"]["importadas_cursor_app"]
+    sessao_origem, rec_imp = linhagem.achar_importada(imp_ua, "id", sid)
+    if not sessao_origem:
+        return False, False
+    base = rec_imp.get("perguntas", 0) if rec_imp else 0
+    novos, vistas = [], 0
+    for t in conv.turnos:                                 # o que veio depois da base-esima pergunta
+        vistas += t.papel == "usuario"
+        if vistas > base:
+            novos.append(t)
+    base_sync = {"padrao": {"id": sid, "versao": 0, "perguntas": perguntas}, "marca_fallback": None,
+                 "campos": {"perguntas": perguntas, "assin_sync": assin}}
+    return _aplicar_fast_forward(ctx, imp_ua, sessao_origem, novos, "cursor", base_sync, "u>c")
+
+
+def _host_para_claude(ctx, copias):
+    """Conversas do app 3.32+ (agent host) viram "[Cursor] ..." no Claude; copia do TagTeam nao continuada fica."""
+    a, estado, cont = ctx["a"], ctx["estado"], ctx["cont"]
+    for sid, _meta in cursor_host.sessoes():
+        if _cursor_pular_filtro(a, sid):
+            continue
+        try:
+            conv, assin, perguntas = cursor_host.ler(sid)
+            if sid in copias and perguntas <= copias[sid].get("perguntas", perguntas):
+                cont["u>c espelhos"] += 1
+                continue
+            _, rec_imp = linhagem.achar_importada(estado["importadas_cursor_app"], "id", sid)
+            if not estado["exportadas_cursor"].get(sid) and rec_imp and rec_imp.get("assin_sync") == assin and not a.forcar:
+                cont["u>c iguais"] += 1
+                continue
+            divergiu = False
+            if not estado["exportadas_cursor"].get(sid):
+                tratado, divergiu = _avancar_de_cursor_host(ctx, sid, assin, perguntas, conv)
+                if tratado:
+                    continue
+            _cursor_exportar(dict(ctx, de="app"), sid, assin, lambda c=conv: c,
+                             ramo=divergiu, extra_imp={"mensagens": 0, "perguntas": perguntas})
+        except (OSError, ValueError, KeyError, sqlite3.Error) as e:
+            cont["erro"] += 1
+            print(f"erro na conversa {sid} (app do cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _copia_nao_continuada(cid, dados, copias):

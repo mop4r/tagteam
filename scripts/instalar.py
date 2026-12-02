@@ -701,8 +701,26 @@ def montar_mcp_cursor(atual):
             continue
         definicao = {k: cfg[k] for k in MCP_CHAVES if k in cfg}
         if "command" in definicao or "url" in definicao:
-            servidores[nome] = definicao
+            servidores[nome] = _sem_janela_no_cursor(definicao)
     return novo
+
+
+def _pythonw():
+    caminho = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return caminho if os.path.isfile(caminho) else None
+
+
+def _sem_janela_no_cursor(definicao):
+    """O worker do app do Cursor (3.32+) lanca os MCPs de stdio com console visivel: o que roda pelo wsl.exe abria uma
+    janela a cada abertura e recarga do app. Esse passa pelo mcp_oculto.py no pythonw (sem console, filho com
+    CREATE_NO_WINDOW). Sem pythonw, ou fora do Windows, fica como esta."""
+    cmd, args = definicao.get("command"), definicao.get("args", [])
+    pythonw = _pythonw() if os.name == "nt" else None
+    if (not pythonw or not isinstance(cmd, str) or not isinstance(args, list)
+            or os.path.basename(cmd).lower() not in ("wsl.exe", "wsl") or not all(isinstance(a, str) for a in args)):
+        return definicao
+    exe = cmd if os.path.isabs(cmd) else os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wsl.exe")
+    return {**definicao, "command": pythonw, "args": ["-I", os.path.join(AQUI, "mcp_oculto.py"), exe, *args]}
 
 
 def _hooks_json(caminho, montar, ligado, seco, mudou):

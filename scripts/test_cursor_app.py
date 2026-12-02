@@ -73,7 +73,8 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.raiz, True)
         self.db = os.path.join(self.raiz, "app", "state.vscdb")
         p = mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_APP_DB": self.db,
-                                         "TAGTEAM_CURSOR_HOME": os.path.join(self.raiz, "cursor")})
+                                         "TAGTEAM_CURSOR_HOME": os.path.join(self.raiz, "cursor"),
+                                         "TAGTEAM_CURSOR_HOST_DIR": os.path.join(self.raiz, "host")})
         p.start()
         self.addCleanup(p.stop)
 
@@ -356,6 +357,136 @@ class TestFluxo(Base):
         self.assertEqual(self.rodar(estado)["c>ua criadas"], 1)
         conv = sincronizar.claude_jsonl.ler_conversa(self.caminho, self.SESSAO)
         self.assertTrue(sincronizar._espelho_cursor(conv, self.SESSAO, estado, "cli"))      # e nao volta ao CLI
+
+
+class TestFluxoHost(TestFluxo):
+    """App 3.32+ (agent host): os testes do fluxo acima rodam de novo com ele presente, mais os do caminho novo."""
+
+    def setUp(self):
+        super().setUp()
+        import cursor_host
+        from test_cursor import MOLDE
+        self.host = cursor_host
+        os.makedirs(cursor_host.pasta_sessoes())
+        p = mock.patch.object(cursor, "achar_molde", lambda *_a, **_k: MOLDE)
+        p.start()
+        self.addCleanup(p.stop)
+        self.registro()
+
+    def registro(self, left=(), held=()):
+        d = {"targets": {"t": {"held": {i: 1 for i in held}, "left": {i: 0 for i in left},
+                               "reasons": {i: "listing:no-head" for i in left}}}}
+        with open(self.host.registro(), "w", encoding="utf-8") as f:
+            json.dump(d, f)
+
+    def left(self):
+        with open(self.host.registro(), encoding="utf-8") as f:
+            return set(json.load(f)["targets"]["t"]["left"])
+
+    def migrar(self, cid, perguntas):
+        """Simula a abertura do app migrando a copia para o agent host."""
+        from test_cursor_host import sessao_host
+        sessao_host(cid, conversa(perguntas))
+        self.registro(held=[cid])
+
+    def test_host_grava_com_raiz_e_libera_no_registro(self):
+        cid = cursor_app.id_para_sessao(self.SESSAO)
+        self.registro(left=[cid, NATIVA])
+        estado = sincronizar.ler_estado()
+        cont = self.rodar(estado)
+        self.assertEqual((cont["c>ua criadas"], cont["c>ua liberadas_para_migrar"]), (1, 1))
+        self.assertTrue(cursor_app.tem_raiz(self.conexao(), cid))
+        self.assertEqual(self.left(), {NATIVA})                        # so a nossa sai do "left"
+        self.assertEqual(estado["importadas_cursor_app"][self.SESSAO]["perguntas"], 2)
+
+    def test_host_app_aberto_nao_mexe_no_registro(self):
+        cid = cursor_app.id_para_sessao(self.SESSAO)
+        self.registro(left=[cid])
+        with mock.patch.object(cursor_app, "app_aberto", lambda: True):
+            self.rodar(sincronizar.ler_estado())
+        self.assertEqual(self.left(), {cid})
+
+    def test_host_copia_antiga_sem_raiz_e_regravada_no_mesmo_id(self):
+        estado = sincronizar.ler_estado()
+        with mock.patch.object(cursor, "achar_molde", lambda *_a, **_k: None):
+            self.rodar(estado)                                         # como o TagTeam gravava antes
+        cid = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.assertFalse(cursor_app.tem_raiz(self.conexao(), cid))
+        cont = self.rodar(estado)                                      # fonte igual, mas sem raiz: regrava
+        self.assertEqual(cont["c>ua atualizadas"], 1)
+        self.assertEqual(estado["importadas_cursor_app"][self.SESSAO]["id"], cid)
+        self.assertTrue(cursor_app.tem_raiz(self.conexao(), cid))
+        self.assertEqual(self.rodar(estado)["c>ua iguais"], 1)
+
+    def test_host_copia_antiga_fora_da_janela_tambem_ganha_raiz(self):
+        estado = sincronizar.ler_estado()
+        with mock.patch.object(cursor, "achar_molde", lambda *_a, **_k: None):
+            self.rodar(estado)
+        cid = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        velho = time.time() - 90 * 86400
+        os.utime(self.caminho, (velho, velho))                         # saiu da janela de 30 dias
+        estado["importadas_cursor_app"][self.SESSAO].update(fonte_mtime=velho)
+        self.assertEqual(self.rodar(estado)["c>ua atualizadas"], 1)
+        self.assertTrue(cursor_app.tem_raiz(self.conexao(), cid))
+        self.assertEqual(self.rodar(estado)["c>ua iguais"], 0)         # com raiz: volta a valer so a janela
+
+    def test_host_migrada_atualiza_com_id_novo_e_tira_a_antiga(self):
+        estado = sincronizar.ler_estado()
+        self.rodar(estado)
+        velho = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.migrar(velho, ["oi", "tudo bem?"])
+        self.assertEqual(self.rodar(estado)["c>ua iguais"], 1)
+        self.escrever(["oi", "tudo bem?", "andou no claude"])
+        self.assertEqual(self.rodar(estado)["c>ua atualizadas"], 1)
+        novo = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.assertNotEqual(novo, velho)                               # o app nao migra o mesmo id duas vezes
+        self.assertFalse(self.host.migrada(velho))                     # sem duplicar no app
+        self.assertIsNone(cursor_app.mensagens(self.conexao(), velho))
+        self.assertTrue(cursor_app.tem_raiz(self.conexao(), novo))
+
+    def test_host_continuada_no_app_vira_versao_nova_e_fica(self):
+        estado = sincronizar.ler_estado()
+        self.rodar(estado)
+        velho = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.migrar(velho, ["oi", "tudo bem?", "continuei no app"])
+        self.escrever(["oi", "tudo bem?", "andou no claude"])
+        self.assertEqual(self.rodar(estado)["c>ua versao_nova"], 1)
+        self.assertTrue(self.host.migrada(velho))                      # a continuada fica
+
+    def test_host_apagada_no_app_depois_de_migrada_nao_volta(self):
+        estado = sincronizar.ler_estado()
+        self.rodar(estado)
+        cid = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.registro(held=[cid])                                      # migrou e a pessoa apagou no app
+        self.escrever(["oi", "tudo bem?", "andou no claude"])
+        self.assertEqual(self.rodar(estado)["c>ua apagadas_no_app"], 1)
+
+    def test_host_espelho_nao_volta_ao_claude_e_continuada_avanca(self):
+        estado = sincronizar.ler_estado()
+        self.rodar(estado)
+        cid = estado["importadas_cursor_app"][self.SESSAO]["id"]
+        self.migrar(cid, ["oi", "tudo bem?"])
+        cont = collections.Counter()
+        with mock.patch("sys.stdout", io.StringIO()):
+            sincronizar.cursor_para_claude(args(cursor=cid), estado, cont, set())
+        self.assertEqual((cont["u>c espelhos"], cont["u>c criadas"]), (1, 0))
+        self.migrar(cid, ["oi", "tudo bem?", "continuei no app"])
+        novas, cont = set(), collections.Counter()
+        with mock.patch("sys.stdout", io.StringIO()):
+            sincronizar.cursor_para_claude(args(cursor=cid), estado, cont, novas)
+        self.assertEqual((cont["u>c atualizadas"], novas), (1, {self.SESSAO}))
+        textos = [t.texto for t in sincronizar.claude_jsonl.ler_conversa(self.caminho, self.SESSAO).turnos]
+        self.assertEqual(textos[-2:], ["continuei no app", "r:continuei no app"])
+        self.assertEqual(estado["importadas_cursor_app"][self.SESSAO]["perguntas"], 3)
+
+    def test_host_conversa_nativa_vai_ao_claude(self):
+        from test_cursor_host import sessao_host
+        nativa = "9a07dc81-cefd-4e68-81c5-f521f16c8413"
+        sessao_host(nativa, conversa(["feita no app"]), titulo="Nativa do app", origem="native")
+        novas, cont = set(), collections.Counter()
+        with mock.patch("sys.stdout", io.StringIO()):
+            sincronizar.cursor_para_claude(args(cursor=nativa), sincronizar.ler_estado(), cont, novas)
+        self.assertEqual(cont["u>c criadas"], 1)
 
 
 if __name__ == "__main__":

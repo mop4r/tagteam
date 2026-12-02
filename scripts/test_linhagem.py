@@ -175,7 +175,8 @@ class TestLinhagemMultiHop(unittest.TestCase):
         test_cursor_app.banco(self.cursor_db)
 
         patches = [
-            mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_HOME": self.cursor_home, "TAGTEAM_CURSOR_APP_DB": self.cursor_db}),
+            mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_HOME": self.cursor_home, "TAGTEAM_CURSOR_APP_DB": self.cursor_db,
+                                         "TAGTEAM_CURSOR_HOST_DIR": os.path.join(os.path.dirname(self.cursor_db), "host")}),
             mock.patch.object(sincronizar, "PROJETOS", self.projetos),
             mock.patch.object(sincronizar, "PASTA_ESTADO", self.raiz),
             mock.patch.object(sincronizar, "ESTADO", os.path.join(self.raiz, "estado.json")),

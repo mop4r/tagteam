@@ -66,7 +66,8 @@ class Base(unittest.TestCase):
         self.raiz = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.raiz, True)
         p = mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_HOME": os.path.join(self.raiz, "cursor"),
-                                         "TAGTEAM_CURSOR_APP_DB": os.path.join(self.raiz, "app", "state.vscdb")})
+                                         "TAGTEAM_CURSOR_APP_DB": os.path.join(self.raiz, "app", "state.vscdb"),
+                                         "TAGTEAM_CURSOR_HOST_DIR": os.path.join(self.raiz, "host")})
         p.start()
         self.addCleanup(p.stop)
         os.makedirs(cursor.pasta_chats())
@@ -414,6 +415,41 @@ class TestInstalar(unittest.TestCase):
         self.assertEqual(novo["mcpServers"], {"a": {"command": "x", "args": ["1"]},
                                               "b": {"url": "https://h", "headers": {"H": "v"}},
                                               "so-cursor": {"url": "u"}})
+
+
+    def test_mcp_pelo_wsl_vai_sem_janela_e_os_outros_ficam(self):
+        wsl = r"C:\Program Files\WSL\wsl.exe"
+        claude = {"mcpServers": {"linux": {"command": wsl, "args": ["-d", "U", "--exec", "/bin/x", "mcp"]},
+                                 "curto": {"command": "wsl", "args": ["x"]},
+                                 "node": {"command": "node", "args": ["a.mjs"]},
+                                 "args_ruins": {"command": wsl, "args": [1]}}}
+        with mock.patch.object(instalar, "ler_json", return_value=claude), mock.patch("os.name", "nt"), \
+                mock.patch.object(instalar, "_pythonw", lambda: r"C:\py\pythonw.exe"):
+            s = instalar.montar_mcp_cursor({})["mcpServers"]
+        oculto = os.path.join(instalar.AQUI, "mcp_oculto.py")
+        self.assertEqual(s["linux"], {"command": r"C:\py\pythonw.exe",
+                                      "args": ["-I", oculto, wsl, "-d", "U", "--exec", "/bin/x", "mcp"]})
+        self.assertTrue(os.path.isabs(s["curto"]["args"][2]))                 # "wsl" sem caminho vira o do System32
+        self.assertEqual(s["node"], {"command": "node", "args": ["a.mjs"]})
+        self.assertEqual(s["args_ruins"]["command"], wsl)                      # nao se entende: fica como esta
+        with mock.patch.object(instalar, "ler_json", return_value=claude), mock.patch.object(instalar, "_pythonw", lambda: None):
+            self.assertEqual(instalar.montar_mcp_cursor({})["mcpServers"]["linux"]["command"], wsl)   # sem pythonw
+
+
+class TestMcpOculto(unittest.TestCase):
+    def test_valida_o_comando(self):
+        import mcp_oculto
+        self.assertEqual(mcp_oculto.main([]), 2)
+        self.assertEqual(mcp_oculto.main(["relativo.exe"]), 2)
+        self.assertEqual(mcp_oculto.main([os.path.join(tempfile.gettempdir(), "nao-existe.exe")]), 2)
+        self.assertEqual(mcp_oculto.main([sys.executable] + ["x"] * 100), 2)
+
+    def test_repassa_entrada_e_saida(self):
+        import subprocess
+        filho = "import sys; sys.stdout.write(sys.stdin.read().upper())"
+        r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_oculto.py"),
+                            sys.executable, "-I", "-c", filho], input=b"oi mcp", capture_output=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (0, b"OI MCP"))
 
 
 if __name__ == "__main__":
