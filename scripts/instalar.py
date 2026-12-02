@@ -953,14 +953,58 @@ def hora_de_atualizar(agora):
         return True
 
 
+SOBRA_NPM_RE = re.compile(r"^\.codex-[A-Za-z0-9]{4,32}$")   # pasta antiga que o npm renomeia e nao consegue apagar
+SOBRA_NPM_IDADE_S = 600                                       # mais nova que isto pode ser um npm install em andamento
+
+
+def _pasta_npm_openai(codex_exe):
+    """node_modules/@openai ao lado do codex instalado pelo npm (codex.cmd na pasta global do npm), ou None."""
+    if not codex_exe:
+        return None
+    pasta = os.path.join(os.path.dirname(os.path.abspath(codex_exe)), "node_modules", "@openai")
+    return pasta if os.path.isdir(os.path.join(pasta, "codex")) else None
+
+
+def limpar_sobras_npm(seco, mudou, agora, codex_exe):
+    """Apaga as pastas @openai/.codex-<aleatorio> que o `npm install -g` deixa quando o codex.exe antigo estava aberto
+    (EPERM ao apagar; ~400 MB cada). So pasta de verdade (nao link), com o nome do npm e parada ha mais de 10 min.
+    O que ainda estiver em uso fica e sai numa proxima abertura."""
+    import shutil
+    pasta = _pasta_npm_openai(codex_exe)
+    if not pasta:
+        return
+    try:
+        entradas = list(os.scandir(pasta))
+    except OSError:
+        return
+    for e in entradas:
+        try:
+            if (not SOBRA_NPM_RE.match(e.name) or e.is_symlink() or not e.is_dir(follow_symlinks=False)
+                    or getattr(os.path, "isjunction", lambda _c: False)(e.path)
+                    or agora - e.stat(follow_symlinks=False).st_mtime < SOBRA_NPM_IDADE_S):
+                continue
+        except OSError:
+            continue
+        if seco:
+            mudou.append(f"apagaria sobra do npm: {e.name}")
+            continue
+        shutil.rmtree(e.path, ignore_errors=True)
+        mudou.append(f"sobra do npm {'apagada' if not os.path.exists(e.path) else 'em uso, fica para depois'}: {e.name}")
+
+
 def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
     """Roda o "update" oficial de cada CLI marcado, no maximo uma vez por dia, com prazo e sem janela. Uma trava evita
     duas sessoes atualizando juntas; CLI em uso que nao deixa trocar o executavel tenta de novo no dia seguinte. Falha
-    de atualizacao nao e falha da instalacao: vai para o carimbo (o monitor mostra) e para o que mudou."""
+    de atualizacao nao e falha da instalacao: vai para o carimbo (o monitor mostra) e para o que mudou. Em toda rodada
+    (nao so no dia da atualizacao) apaga a sobra que o npm deixou na atualizacao anterior do Codex."""
     import subprocess
     import time
     agora = time.time() if agora is None else agora
-    if not CFG.get("atualizar_clis") or not hora_de_atualizar(agora):
+    if not CFG.get("atualizar_clis"):
+        return
+    if cfgmod.ligada(CFG, "codex"):
+        limpar_sobras_npm(seco, mudou, agora, _codex_exe())
+    if not hora_de_atualizar(agora):
         return
     comandos = comandos_de_atualizacao()
     if not comandos:

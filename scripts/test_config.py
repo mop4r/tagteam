@@ -308,7 +308,8 @@ class TestAtualizarClis(ComEstado):
         self.cfg = config.normalizar({"atualizar_clis": True}, config.PADRAO_NOVO)
         ps = [mock.patch.object(instalar, "CFG", self.cfg),
               mock.patch.object(instalar, "comandos_de_atualizacao", lambda: {"grok": ["grok", "update"],
-                                                                                "codex": ["codex", "update"]})]
+                                                                                "codex": ["codex", "update"]}),
+              mock.patch.object(instalar, "_codex_exe", lambda: None)]      # nunca o npm de quem roda os testes
         for p in ps:
             p.start()
             self.addCleanup(p.stop)
@@ -377,6 +378,72 @@ class TestAtualizarClis(ComEstado):
         instalar.passo_atualizar_clis(False, [], agora=1000.0, rodar=rodar_apagando_trava)
         self.assertEqual(sorted(self.rodados), ["codex", "grok"])
         self.assertTrue(os.path.isfile(instalar._carimbo_atualizar()))
+
+
+class TestSobrasNpm(ComEstado):
+    """O npm install -g deixa @openai/.codex-<aleatorio> quando o codex.exe antigo esta aberto; a rodada apaga."""
+
+    def setUp(self):
+        super().setUp()
+        self.npm = os.path.join(self.pasta, "npm")
+        self.openai = os.path.join(self.npm, "node_modules", "@openai")
+        os.makedirs(os.path.join(self.openai, "codex"))
+        self.exe = os.path.join(self.npm, "codex.cmd")
+        open(self.exe, "w").close()
+        self.cfg = config.normalizar({"atualizar_clis": True}, config.PADRAO_NOVO)
+        ps = [mock.patch.object(instalar, "CFG", self.cfg),
+              mock.patch.object(instalar, "comandos_de_atualizacao", lambda: {}),
+              mock.patch.object(instalar, "_codex_exe", lambda: self.exe)]
+        for p in ps:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def pasta_velha(self, nome, idade=3600):
+        c = os.path.join(self.openai, nome, "bin")
+        os.makedirs(c)
+        open(os.path.join(c, "codex.exe"), "w").close()
+        quando = 100000.0 - idade
+        os.utime(os.path.join(self.openai, nome), (quando, quando))
+        return os.path.join(self.openai, nome)
+
+    def test_apaga_a_sobra_velha_e_deixa_o_resto(self):
+        velha = self.pasta_velha(".codex-SxkqaV8z")
+        nova = self.pasta_velha(".codex-AbCd1234", idade=60)      # npm install em andamento
+        outra = self.pasta_velha(".outra-SxkqaV8z")               # nao e do codex
+        mudou = []
+        instalar.passo_atualizar_clis(False, mudou, agora=100000.0, rodar=lambda c: 0)
+        self.assertFalse(os.path.exists(velha))
+        self.assertTrue(os.path.isdir(nova))
+        self.assertTrue(os.path.isdir(outra))
+        self.assertTrue(os.path.isdir(os.path.join(self.openai, "codex")))
+        self.assertEqual(mudou, ["sobra do npm apagada: .codex-SxkqaV8z"])
+
+    def test_limpa_mesmo_fora_do_dia_de_atualizar(self):
+        open(instalar._carimbo_atualizar(), "w").close()
+        os.utime(instalar._carimbo_atualizar(), (99999.0, 99999.0))   # atualizou ha 1 s
+        velha = self.pasta_velha(".codex-SxkqaV8z")
+        instalar.passo_atualizar_clis(False, [], agora=100000.0, rodar=lambda c: 0)
+        self.assertFalse(os.path.exists(velha))
+
+    def test_ensaio_desligado_ou_codex_fora_do_npm_nao_apagam(self):
+        velha = self.pasta_velha(".codex-SxkqaV8z")
+        mudou = []
+        instalar.passo_atualizar_clis(True, mudou, agora=100000.0, rodar=lambda c: 0)
+        self.assertEqual(mudou, ["apagaria sobra do npm: .codex-SxkqaV8z"])
+        self.cfg["atualizar_clis"] = False
+        instalar.passo_atualizar_clis(False, [], agora=100000.0, rodar=lambda c: 0)
+        self.cfg["atualizar_clis"] = True
+        with mock.patch.object(instalar, "_codex_exe", lambda: os.path.join(self.pasta, "standalone", "codex.exe")):
+            instalar.passo_atualizar_clis(False, [], agora=100000.0, rodar=lambda c: 0)
+        self.assertTrue(os.path.isdir(velha))
+
+    def test_em_uso_fica_para_depois(self):
+        velha = self.pasta_velha(".codex-SxkqaV8z")
+        mudou = []
+        with mock.patch("shutil.rmtree", lambda *a, **k: None):         # Windows: EPERM no exe aberto
+            instalar.passo_atualizar_clis(False, mudou, agora=100000.0, rodar=lambda c: 0)
+        self.assertTrue(os.path.isdir(velha))
+        self.assertEqual(mudou, ["sobra do npm em uso, fica para depois: .codex-SxkqaV8z"])
 
 
 class TestComandosAtualizar(ComEstado):
