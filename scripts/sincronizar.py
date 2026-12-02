@@ -1247,6 +1247,22 @@ def _app_fica_de_fora(conv, sessao, estado):
     return None if any(t.papel == "usuario" for t in conv.turnos) else "vazias"
 
 
+def _continuada_no_app(rec, onde, agora_msgs):
+    """A copia andou no app desde que o TagTeam a gravou (no agent host: mais perguntas; no banco antigo: mais
+    mensagens ou outra assinatura)."""
+    if rec is None:
+        return False
+    if onde == "host":
+        _, _assin, perguntas = cursor_host.ler(rec["id"])
+        return perguntas > rec.get("perguntas", perguntas)
+    if agora_msgs is None:
+        return False
+    if rec.get("assin_sync"):
+        _, assin_agora = cursor.ler_conversa_app(rec["id"])
+        return agora_msgs > rec["mensagens"] or assin_agora != rec["assin_sync"]
+    return agora_msgs > rec["mensagens"]
+
+
 def _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao):
     imp = estado["importadas_cursor_app"]
     fonte = linhagem.marca_arquivo(caminho)
@@ -1269,16 +1285,7 @@ def _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao):
         ctx["parar"] = True
         return
     nativa = bool(rec and rec.get("origem_nativa"))
-    continuada = False
-    if rec is not None and onde == "host":
-        _, _assin, perguntas = cursor_host.ler(rec["id"])
-        continuada = perguntas > rec.get("perguntas", perguntas)
-    elif rec is not None and agora_msgs is not None:
-        if rec.get("assin_sync"):
-            _, assin_agora = cursor.ler_conversa_app(rec["id"])
-            continuada = agora_msgs > rec["mensagens"] or assin_agora != rec["assin_sync"]
-        else:
-            continuada = agora_msgs > rec["mensagens"]
+    continuada = _continuada_no_app(rec, onde, agora_msgs)
     # ja migrada para o agent host: o app nao migra o mesmo id de novo, entao a atualizacao vai com id novo
     versao = (rec["versao"] + 1 if continuada or onde == "host" else rec["versao"]) if rec else 0
     rotulo = "c>ua versao_nova" if continuada else "c>ua atualizadas" if rec else "c>ua criadas"

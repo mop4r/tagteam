@@ -448,7 +448,7 @@ class TestMcpOculto(unittest.TestCase):
         import subprocess
         filho = "import sys; sys.stdout.write(sys.stdin.read().upper())"
         r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_oculto.py"),
-                            sys.executable, "-I", "-c", filho], input=b"oi mcp", capture_output=True, timeout=60)
+                            sys.executable, "-I", "-c", filho], input=b"oi mcp", capture_output=True, timeout=60, check=False)
         self.assertEqual((r.returncode, r.stdout), (0, b"OI MCP"))
 
 
