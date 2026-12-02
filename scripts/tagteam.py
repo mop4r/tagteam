@@ -21,7 +21,7 @@ import saude  # noqa: E402
 import tela  # noqa: E402
 from tela import cor  # noqa: E402
 
-VERSAO = "0.5.1"
+VERSAO = "0.6.0"
 SKILL = os.path.dirname(AQUI)
 ATUALIZA_S = 2.0
 PRAZO_SIMULAR_S = 600
@@ -30,8 +30,8 @@ NIVEL_ROTULO = {"ok": ("OK", "OK"), "aviso": ("AVISO", "WARNING"), "erro": ("ERR
 LOGIN = {"antigravity": ("agy",), "grok": ("grok",), "codex": ("codex", "login"), "cursor": ("cursor-agent", "login")}
 
 TEXTOS = {
-    "titulo": ("TagTeam — uma conversa entre Claude Code, Gemini, Grok, Codex e Cursor",
-               "TagTeam — one conversation across Claude Code, Gemini, Grok, Codex and Cursor"),
+    "titulo": ("TagTeam — uma conversa entre Claude Code, Gemini, Grok, Codex e Grok Build",
+               "TagTeam — one conversation across Claude Code, Gemini, Grok, Codex and Grok Build"),
     "bemvindo": ("Vamos configurar a sincronização neste PC. Nada sai da sua máquina.",
                  "Let's set up sync on this PC. Nothing leaves your machine."),
     "sem_claude": ("O Claude Code não foi encontrado. Ele é o centro da sincronização: instale em "
@@ -45,7 +45,7 @@ TEXTOS = {
     "instalado_app": ("app instalado", "app installed"),
     "instalado_cli": ("CLI instalado", "CLI installed"),
     "nao_instalado_inst": ("não instalado — o TagTeam instala o {x} oficial", "not installed — TagTeam installs the official {x}"),
-    "nao_instalado": ("não instalado — instale o Cursor antes", "not installed — install Cursor first"),
+    "nao_instalado": ("não instalado — instale o Grok Build (Cursor) antes", "not installed — install Grok Build (Cursor) first"),
     "opcoes": ("Opções", "Options"),
     "teclas_opcoes": ("↑↓ mover · Enter mudar · C continuar · Esc voltar",
                       "↑↓ move · Enter change · C continue · Esc back"),

@@ -25,8 +25,12 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
 | `scripts/gancho.py` | Claude Code and Grok hook (throttled; synchronous inside Grok) |
 | `scripts/gancho_antigravity.py` | Antigravity `Stop` hook (sync + Gemini quota handoff) |
 | `scripts/gancho_codex.py` | Codex `Stop`/`SessionEnd` hook (`~/.codex/hooks.json`) |
-| `scripts/cursor.py` | reads and writes the Cursor CLI chat store (`~/.cursor/chats`) |
-| `scripts/gancho_cursor.py` | Cursor `stop`/`sessionEnd` hook (`~/.cursor/hooks.json`) |
+| `scripts/cursor.py` | Grok Build (formerly Cursor) agent format: reads and writes the `cursor-agent` CLI chat store (`~/.cursor/chats`) |
+| `scripts/cursor_app.py` | writes Claude sessions into the Grok Build desktop app's database (`state.vscdb`), with the agent root it needs to migrate them |
+| `scripts/cursor_host.py` | reads the app's agent host sessions (3.32+) and its migration ledger |
+| `scripts/gancho_cursor.py` | Grok Build `stop`/`sessionEnd` hook (`~/.cursor/hooks.json`) |
+| `scripts/mcp_oculto.py` | starts a stdio MCP server with no console window (used for `wsl.exe` servers in Grok Build) |
+| `scripts/dev.py` | development pause: automatic runs write nothing while the scripts are being changed |
 | `scripts/passagem.py`, `statusline.py` | handoff near the limit (Claude status line usage, Gemini quota API) |
 | `scripts/instalar.py` | environment mirror, hooks, CLIs, shortcuts: a list of steps that follows `config.json`, each one able to undo itself (idempotent) |
 | `scripts/config.py` | `~/.tagteam/config.json`: which AIs (chats / environment), CLI installs, folder, shortcuts, status line, handoff, excluded folders |
@@ -129,7 +133,9 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
 - The receiving side is told by the generated `GEMINI.md` / `AGENTS.md` to follow the handoff, or to reconstruct it
   from the last messages when there is none.
 
-## Cursor (CLI `cursor-agent`)
+## Grok Build, formerly Cursor (CLI `cursor-agent` and desktop app)
+- Cursor became **Grok Build** at the end of November 2026. The data folders and the `cursor-agent` command did not
+  change, so the code and the `[Cursor] …` titles keep the old name.
 - Chats live in `~/.cursor/chats/<md5 of the exact working-folder text>/<agentId>/`: `meta.json` plus `store.db`
   (SQLite: `blobs(id = sha256 hex, data)` and `meta(key '0')` = hex JSON with `agentId`, `latestRootBlobId`, `name`).
   The root blob (protobuf) holds the model history (`f1`, JSON role/content blobs) and **one `f8` per turn**.
@@ -142,23 +148,35 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
 - `~/.cursor/hooks.json` runs `gancho_cursor.py` on `stop` and `sessionEnd` (with `-p` only `sessionEnd` fires).
 - Environment: Cursor reads `~/.claude/skills`, `~/.codex/skills`, `~/.grok/skills`, `CLAUDE.md` and Claude's enabled
   plugins natively; `instalar.py` writes `~/.cursor/mcp.json` and the claude.ai skill junctions in `~/.cursor/skills`.
-- The Cursor **app** stores its own chats in `%APPDATA%\Cursor\User\globalStorage\state.vscdb` (table
-  `cursorDiskKV`: `composerData:<id>`, `composerConvHeaders:<id>:<chunk>` with the message order, `bubbleId:<id>:<msg>`
-  with the text). TagTeam reads them **read-only** and sends them to Claude as "[Cursor] …" (the app fires the same
-  `~/.cursor/hooks.json`). Claude → app is written by TagTeam (`cursor_app.py`), because the app's own setting *Import
-  Claude Code Conversations* does not work on Windows in Cursor 1.1.3. Its `ClaudeCodeAgentRepository`
-  looks for `<home>/.claude/projects/<cwd with "/" replaced by "-">`, where `cwd` is the workspace `fsPath`
-  (`c:\Users\you\project`): the result contains `\` and `:` and never matches the folder Claude Code writes
-  (`C--Users-you-project`, every non-alphanumeric character replaced), so the workspace is skipped silently.
-- `cursor_app.py` writes what the app writes for a chat: a `composerHeaders` row (the list), `composerData:<id>`,
-  `composerConvHeaders:<id>:000000` (message order) and one `bubbleId:<id>:<msg>` per message, all copied from a native
-  chat of the installed version (the template, cleaned of its text) with the text replaced. `conversationState` stays
-  empty: the app rebuilds the model context from the messages, so continuing a copy keeps the history. Only while the
-  app is closed; only a known `composerData._v`; only folders the app already lists; the 50 most recent sessions of the
-  last 30 days. The chat id is `uuid5(session, version)`; the copy carries a `tagteam` marker and the state records how
-  many messages it had, so an untouched copy never comes back, a continued one comes back as "[Cursor] …" and the next
-  Claude version becomes a new chat next to it. The Cursor CLI and the app are separate destinations: a chat born in one
-  reaches the other.
+- The **desktop app** (3.32+) keeps chats in a local *agent host*: `~/.grok/agent-host-daemon/sessions/<id>/`, with
+  `meta.json` (`title`, `workspacePaths`, `isArchived`, `latestRootBlobIdHex`) and `session.sqlite` (table
+  `cursorDiskKV`: the same `agentKv:blob:<sha256>` blobs as the CLI plus the agent host's index). Its root is
+  `<uint32 LE n><n bytes of JSON>` followed by protobuf; the JSON has `turns: [start, end]` (rows
+  `agentHost:turns:<12 digits>`, each the 32-byte id of a `{f1: turn}` blob) and `lastTurn` (the newest turn, outside
+  that list). Each turn is the CLI's turn protobuf, so `cursor_host.py` reuses the CLI reader. App → Claude reads these
+  sessions **read-only** and sends them as "[Cursor] …" (the app fires the same `~/.cursor/hooks.json`).
+- **Migration.** On every start the app migrates chats from its previous database
+  (`%APPDATA%\Cursor\User\globalStorage\state.vscdb`, table `cursorDiskKV`: `composerData:<id>`,
+  `composerConvHeaders:<id>:<chunk>`, `bubbleId:<id>:<msg>`), but only chats whose `composerData.conversationState`
+  holds the agent root (`"~"` + base64 of the same root protobuf the CLI writes, its blobs as `agentKv:blob:<sha256>`
+  BLOBs in the same table). What it planned is recorded in `globalStorage/agent-host-import-ledger.json`: chats without
+  that state go to `left` with reason `listing:no-head` and are **never tried again**; imported ones go to `held`, and
+  an id that is already in the agent host is never migrated twice.
+- **Claude → app** (`cursor_app.py`) writes what the app writes for a chat (a `composerHeaders` row, `composerData`,
+  the message order and one `bubbleId` per message, copied from a native chat of the installed version with the text
+  replaced) **plus the agent root and its blobs**, then removes its own ids from the ledger's `left`/`reasons` so the
+  next start migrates them. A copy that is already in the agent host is updated under a new id (`uuid5(session,
+  version)`) and the old one is removed; a chat that was made in the app gets a 7-day backup first. Copies written by
+  TagTeam 0.5 or older (no root) are rewritten once, even outside the 30-day window. Only while the app is closed; only
+  a known `composerData._v`; only folders the app already lists; the 50 most recent sessions of the last 30 days.
+  The app's own *Import Claude Code Conversations* finds nothing on Windows: it looks for
+  `<home>/.claude/projects/<cwd with "/" replaced by "-">` with the Windows `fsPath`, which never matches the folder
+  Claude Code writes.
+- A copy records how many questions it had: the same number = mirror (never goes back); more = continued in the app
+  (fast-forwarded onto the Claude session, or a new Claude version when Claude moved too). A chat deleted in the app
+  after migration (in `held`, no session folder) never comes back. The CLI and the app are separate destinations.
+- The app's agent worker starts stdio MCP servers with a visible console. `instalar.py` writes servers launched through
+  `wsl.exe` as `pythonw -I mcp_oculto.py <wsl.exe> …`, whose child runs with `CREATE_NO_WINDOW` and the same pipes.
 
 ## Setup, options and the monitor
 
@@ -183,7 +201,9 @@ Who obeys `config.json`:
 - with `atualizar_clis` on (default for new installs), a setup step runs each checked CLI's own `update` command
   (`agy update`, `grok update`, `codex update`, `cursor-agent update`) at most once every 20 hours, with no window and a
   5-minute limit per CLI; a lock keeps two sessions from updating at once, and a CLI that is open (its executable cannot
-  be replaced) fails quietly and tries again the next day. Claude Code updates itself.
+  be replaced) fails quietly and tries again the next day. Claude Code updates itself. When the Codex CLI was installed
+  with npm and was open during an update, npm leaves the old package in `node_modules/@openai/.codex-<random>`
+  (~400 MB); every setup run removes those folders once they have been idle for 10 minutes.
 
 Environment variables still win over the file (`TAGTEAM_WORKSPACE`, `TAGTEAM_HANDOFF_THRESHOLD`), so nothing changes for
 an install that predates it.
@@ -194,7 +214,8 @@ Hooks start `sincronizar.py` / `instalar.py` through `rodar.py`, which captures 
 log in one block, under a file lock, rotating at 512 KB (before, two runs at the same time wrote into the same handle and
 their lines interleaved). Every sync run that took the lock, and every installer run that changed something, also
 appends one JSON line to `~/.tagteam/eventos-<PC>.jsonl`: arguments, duration, counters, exit code and the last error
-lines. The monitor's "where it came from" is derived from the arguments (`--grok`, `--codex`, `--cursor`, `--cascade`,
+lines. While `dev.py pausar` is on, `rodar.py` only logs "paused" and runs nothing (manual runs and `--seco` still
+work); `dev.py liberar` runs the test suite and ends the pause only when it is green. The monitor's "where it came from" is derived from the arguments (`--grok`, `--codex`, `--cursor`, `--cascade`,
 `--sessao`, or none for a full run).
 
 ## Install and update

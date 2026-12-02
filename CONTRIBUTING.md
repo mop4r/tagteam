@@ -22,7 +22,8 @@ No dependencies: the standard library only (Python 3.11+).
 ## Good first issues
 - macOS / Linux paths and shortcuts.
 - Translating code comments from Portuguese to English.
-- New agents (Codex CLI, Gemini CLI, Copilot CLI, Cursor) following the `grok.py` pattern.
+- New agents (Gemini CLI, Copilot CLI and others) following the `grok.py` / `cursor.py` pattern.
+- Before changing what a sync run writes into another AI's storage, pause the hooks with `python -I scripts/dev.py pausar "why"` and lift it with `dev.py liberar` (runs the tests).
 
 ## Pull requests
 Small, focused PRs with tests. Describe how you verified the change end to end (which tools, which direction).

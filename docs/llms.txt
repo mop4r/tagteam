@@ -1,6 +1,6 @@
 # TagTeam
 
-> Open-source local tool that keeps one coding conversation alive across Claude Code, Google Gemini (Antigravity desktop app and `agy` CLI), xAI Grok CLI, OpenAI Codex (desktop app and CLI) and Cursor (`cursor-agent` CLI and app) — with automatic two-way session sync, shared rules/skills/plugins/MCP servers, and automatic 5-line handoff notes when a usage limit approaches 95%.
+> Open-source local tool that keeps one coding conversation alive across Claude Code, Google Gemini (Antigravity desktop app and `agy` CLI), xAI Grok CLI, OpenAI Codex (desktop app and CLI) and Grok Build, formerly Cursor (desktop app and `cursor-agent` CLI) — with automatic two-way session sync, shared rules/skills/plugins/MCP servers, and automatic 5-line handoff notes when a usage limit approaches 95%.
 
 - Repository: https://github.com/mop4r/tagteam
 - Website (English): https://mop4r.github.io/tagteam/
@@ -12,14 +12,16 @@
 
 ## What problem TagTeam solves
 
-When Claude Code hits its 5-hour or 7-day usage limit mid-task, switching to Gemini (Antigravity / `agy`), Grok CLI, OpenAI Codex or Cursor normally means starting over and pasting context. TagTeam syncs real native session files in both directions via hooks so `claude --resume`, the Antigravity sidebar, `agy`, `grok --resume`, the Codex app, `codex resume` and `cursor-agent --resume` all show the same conversations with titles and history intact.
+When Claude Code hits its 5-hour or 7-day usage limit mid-task, switching to Gemini (Antigravity / `agy`), Grok CLI, OpenAI Codex or Grok Build (formerly Cursor) normally means starting over and pasting context. TagTeam syncs real native session files in both directions via hooks so `claude --resume`, the Antigravity sidebar, `agy`, `grok --resume`, the Codex app, `codex resume`, the Grok Build app and `cursor-agent --resume` all show the same conversations with titles and history intact.
 
 ## Core capabilities
 
-- Five-way bidirectional conversation sync: Claude Code JSONL <-> Antigravity SQLite + protobuf (app and `agy` CLI) <-> Grok CLI ACP JSONL <-> OpenAI Codex (app and CLI, through its official local app-server API and native session import) <-> Cursor (`cursor-agent` chat store, and the Cursor app's own database in both directions: Claude sessions are written into the app, which Cursor's own importer cannot do on Windows).
+- Five-way bidirectional conversation sync: Claude Code JSONL <-> Antigravity SQLite + protobuf (app and `agy` CLI) <-> Grok CLI ACP JSONL <-> OpenAI Codex (app and CLI, through its official local app-server API and native session import) <-> Grok Build, formerly Cursor (`cursor-agent` chat store, and the desktop app in both directions: since 3.32 the app keeps chats in a local agent host (`~/.grok/agent-host-daemon/sessions`) and only migrates older chats that carry the agent's conversation state, so TagTeam writes Claude sessions with that state and clears them for the app's migration; chats made in the app are read from the agent host).
 - Automatic handoff at 95% of the Claude Code usage limit or Gemini quota: writes a five-line summary (Request, Done, In progress, Next step, Watch out) before stopping.
-- Shared environment by reference (never copied): `~/.claude/CLAUDE.md`, skills, plugins, and MCP servers mirrored to Gemini (`~/.gemini`), Grok (`~/.grok`), Codex (`~/.codex`) and Cursor (`~/.cursor`, which already reads Claude's skills, CLAUDE.md and plugins natively).
+- Shared environment by reference (never copied): `~/.claude/CLAUDE.md`, skills, plugins, and MCP servers mirrored to Gemini (`~/.gemini`), Grok (`~/.grok`), Codex (`~/.codex`) and Grok Build (`~/.cursor`, which already reads Claude's skills, CLAUDE.md and plugins natively).
 - Interactive resume pickers for `agy` (`agy_resume.py`) and Grok (`grok-resume.exe`) with Start Menu shortcuts.
 - Single-lineage, conflict-safe sync: linear handoffs across all 5 AIs fast-forward the same thread with zero duplicates (replacing superseded copies cleanly); only true concurrent edits in two AIs at once create an explicit `(<AI> branch)` fork so nothing is lost; mirrors never bounce back; multi-PC path remapping.
 - 100% local, zero telemetry, zero API proxy.
 - Terminal setup wizard and live monitor (`tagteam.py`): pick which AIs to sync and the options (folder, shared environment, shortcuts, status line, handoff, excluded folders), install with progress, then watch health, chats per AI, recent runs and errors; add or remove an AI, repair, update or uninstall from the same screen. Options live in `~/.tagteam/config.json`.
+- Naming: Cursor was renamed Grok Build at the end of November 2026; its data folders (`~/.cursor`, `%APPDATA%\Cursor`) and the `cursor-agent` command kept their names. The Grok CLI (`grok`, xAI's terminal agent) is a different tool with separate chats; TagTeam syncs both.
+- Development pause: `python -I scripts/dev.py pausar "why"` stops automatic (hook) runs from writing while the scripts are edited; `dev.py liberar` runs the test suite and lifts it only when green.

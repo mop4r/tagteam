@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="TagTeam — one conversation, five AIs: Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex and Cursor" width="100%">
+  <img src="assets/banner.svg" alt="TagTeam — one conversation, five AIs: Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex and Grok Build (formerly Cursor)" width="100%">
 </p>
 
-<h1 align="center">TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex &amp; Cursor Conversations</h1>
+<h1 align="center">TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex &amp; Grok Build (Cursor) Conversations</h1>
 
 <p align="center">
   <b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="https://mop4r.github.io/tagteam/">Project site</a>
@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Gemini_·_Antigravity-8B7CF6?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini Antigravity">
   <img src="https://img.shields.io/badge/Grok_CLI-111111?style=flat-square&logo=x&logoColor=white" alt="Grok CLI">
   <img src="https://img.shields.io/badge/OpenAI_Codex-10A37F?style=flat-square&logo=openai&logoColor=white" alt="OpenAI Codex">
-  <img src="https://img.shields.io/badge/Cursor-22B8CF?style=flat-square&logoColor=white" alt="Cursor">
+  <img src="https://img.shields.io/badge/Grok_Build_·_ex--Cursor-22B8CF?style=flat-square&logoColor=white" alt="Grok Build (formerly Cursor)">
   <a href="https://github.com/mop4r/tagteam/stargazers"><img src="https://img.shields.io/github/stars/mop4r/tagteam?style=flat-square&color=F4A481" alt="Stars"></a>
   <img src="https://img.shields.io/badge/PRs-welcome-3FB950?style=flat-square" alt="PRs welcome">
 </p>
@@ -37,10 +37,10 @@
 ## ✨ Why TagTeam?
 
 You are deep into a refactor with **Claude Code** and the 5-hour limit hits. You open **Gemini** (Antigravity), the
-**Grok CLI**, **OpenAI Codex** or **Cursor**… and start from zero, pasting context, re-explaining the task, losing the thread.
+**Grok CLI**, **OpenAI Codex** or **Grok Build** (formerly Cursor)… and start from zero, pasting context, re-explaining the task, losing the thread.
 
-**TagTeam makes your conversations travel.** Every Claude Code session shows up in Gemini, Grok, Codex and Cursor — and every
-Gemini, Grok, Codex or Cursor session shows up in `claude --resume` (and from there in the others) — automatically, both
+**TagTeam makes your conversations travel.** Every Claude Code session shows up in Gemini, Grok, Codex and Grok Build — and every
+Gemini, Grok, Codex or Grok Build session shows up in `claude --resume` (and from there in the others) — automatically, both
 ways, with the right title. Close to the
 limit, the agent that is about to stop **writes a five-line handoff** so the next one knows exactly where to continue.
 
@@ -51,10 +51,10 @@ limit, the agent that is about to stop **writes a five-line handoff** so the nex
 
 | | |
 |---|---|
-| 🔁 **Five-way sync, both directions** | Claude Code ⇄ Gemini (Antigravity app **and** `agy` CLI) ⇄ Grok CLI ⇄ OpenAI Codex (app **and** CLI) ⇄ Cursor CLI (`cursor-agent`), through hooks — no command to remember. |
-| ▶️ **Native resume everywhere** | Sessions land in each tool's own storage: `claude --resume`, the Antigravity sidebar, `agy`, `grok --resume`, the Codex app, `codex resume` and `cursor-agent --resume`. |
+| 🔁 **Five-way sync, both directions** | Claude Code ⇄ Gemini (Antigravity app **and** `agy` CLI) ⇄ Grok CLI ⇄ OpenAI Codex (app **and** CLI) ⇄ Grok Build, formerly Cursor (desktop app **and** `cursor-agent` CLI), through hooks — no command to remember. |
+| ▶️ **Native resume everywhere** | Sessions land in each tool's own storage: `claude --resume`, the Antigravity sidebar, `agy`, `grok --resume`, the Codex app, `codex resume`, the Grok Build app's list and `cursor-agent --resume`. |
 | 🤝 **Automatic handoff** | At 95% of the Claude limit (or the Gemini quota) a hook makes the agent write *Request / Done / In progress / Next step / Watch out* before stopping. |
-| 🧠 **Same brain in every tool** | Gemini and Grok read your `~/.claude/CLAUDE.md`, the same skills, the Claude plugins and your MCP servers — by reference, never copied. Codex too: a generated `AGENTS.md` block, one junction per skill, Claude's plugins installed natively from Claude's own marketplaces, and the same MCP servers. Cursor already reads Claude's skills, `CLAUDE.md` and plugins by itself; TagTeam adds the MCP servers and the hook. |
+| 🧠 **Same brain in every tool** | Gemini and Grok read your `~/.claude/CLAUDE.md`, the same skills, the Claude plugins and your MCP servers — by reference, never copied. Codex too: a generated `AGENTS.md` block, one junction per skill, Claude's plugins installed natively from Claude's own marketplaces, and the same MCP servers. Grok Build (Cursor) already reads Claude's skills, `CLAUDE.md` and plugins by itself; TagTeam adds the MCP servers and the hook. |
 | 🛡️ **Single thread, never clobbers** | Relaying across AIs fast-forwards the same thread with zero duplicates (replacing superseded copies cleanly). Only true concurrent edits in two AIs at once create an explicit `(<AI> branch)` fork so nothing is ever lost. Mirrors never bounce back. |
 | 💻 **Multi-PC friendly** | Paths from another machine (other user, other drive) are remapped to this one; state is per PC. |
 | 🪶 **Zero dependencies** | Pure Python standard library (SQLite, protobuf parsing, TOML) + the official installers of each CLI. |
@@ -78,7 +78,7 @@ It downloads the latest release (checked against the SHA-256 GitHub publishes fo
 2. **Pick the options.** Default folder, the same Claude environment (CLAUDE.md, skills, plugins, MCP) in each AI, Start
    Menu shortcuts (as admin and without approval prompts only if you say so), the usage status line, the automatic
    handoff and its %, folders whose conversations must never leave Claude, and **keeping the `agy`, Grok, Codex and
-   Cursor CLIs up to date by themselves** (their own `update` command, once a day, in the background).
+   Grok Build (`cursor-agent`) CLIs up to date by themselves** (their own `update` command, once a day, in the background).
 3. **Watch it install.** Each step with a ✓ or the reason it failed; then open each CLI once to sign in.
 
 <p align="center"><img src="assets/screens/assistente-en.png" alt="TagTeam setup: choose which AIs to sync with Claude Code" width="88%"></p>
@@ -119,7 +119,7 @@ flowchart LR
     G["🟣 Gemini · Antigravity<br/><sub>app + agy CLI (SQLite + protobuf)</sub>"]
     K["⚫ Grok CLI<br/><sub>~/.grok/sessions/*/updates.jsonl</sub>"]
     X["🟢 OpenAI Codex<br/><sub>app + CLI · ~/.codex (official app-server API)</sub>"]
-    U["🔵 Cursor CLI<br/><sub>~/.cursor/chats/*/store.db (SQLite + protobuf)</sub>"]
+    U["🔵 Grok Build · ex-Cursor<br/><sub>cursor-agent CLI · ~/.cursor/chats<br/>desktop app · agent host sessions</sub>"]
     C <-- "hooks: Stop · SessionEnd" --> G
     C <-- "hooks: Stop · SessionEnd" --> K
     C <-- "hooks: Stop · SessionEnd" --> X
@@ -130,12 +130,12 @@ flowchart LR
 
 - **Claude Code is the hub.** Each AI syncs with Claude; whatever just arrived from one of them is relayed to the
   others in the same run, so all five converge.
-- **Hooks do the work.** Claude Code (`SessionStart`, `Stop`, `SessionEnd`), Antigravity (`Stop`), Grok, Codex and Cursor
+- **Hooks do the work.** Claude Code (`SessionStart`, `Stop`, `SessionEnd`), Antigravity (`Stop`), Grok, Codex and Grok Build
   (`Stop`, `SessionEnd`) each call TagTeam after every reply — throttled to once every 2 minutes per conversation, and
   the last reply inside that window is synced when it closes. A sync that finds another one running waits for its turn.
 - **Native formats.** Claude JSONL, Antigravity's per-conversation SQLite with protobuf steps (written through its
   local language server when the app is open), Grok's ACP `updates.jsonl` + `chat_history.jsonl`, and Codex through
-  its own local API (`codex app-server`) and native session import — the app and the CLI share `~/.codex` — and Cursor's CLI chat store (content-addressed SQLite blobs with protobuf turns).
+  its own local API (`codex app-server`) and native session import — the app and the CLI share `~/.codex` — and Grok Build's agent format (content-addressed SQLite blobs with protobuf turns), used by both its CLI chat store and the desktop app's agent host.
 - **No ping-pong.** Every imported copy carries a marker (`entrypoint`, a `claude_import` table, a
   `claude_import.json`); a copy nobody continued is never sent back. Continued copies spawn a new version instead of
   being overwritten.
@@ -174,15 +174,23 @@ Test it without waiting for the limit: `set TAGTEAM_HANDOFF_THRESHOLD=10`.
 | Automatic handoff at the limit | ✅ (quota API) | ✋ manual — Grok doesn't expose usage outside its TUI | ✋ manual |
 | Resume picker shortcut | ✅ "Agy CLI --resume" | ✅ "Grok --resume" | ✅ "Codex --resume" |
 
-**Cursor:** conversations both ways with the `cursor-agent` CLI; Cursor reads `CLAUDE.md`, Claude's skills and enabled
-plugins natively, and TagTeam writes `~/.cursor/mcp.json`, the `~/.cursor/hooks.json` hook and the claude.ai skill
-junctions. The Cursor **app** works both ways too: its chats are read from its database and reach Claude (and the
-others), and Claude's sessions are written into it, so they show up in the app's list and can be continued there with
-the full history. The app's own *Import Claude Code Conversations* setting finds nothing on Windows in Cursor 1.1.3 (it
-builds the Claude project folder name by replacing only `/` with `-`), so TagTeam does it instead: only while the app is
-closed (an open app would overwrite it; the next run catches up), only for folders the app already knows, the 50 most
-recent sessions of the last 30 days (like Cursor's own importer), and it stops with a message if a Cursor update
-changes the format.
+**Grok Build (formerly Cursor):** Cursor became Grok Build at the end of November 2026; the desktop app and the
+`cursor-agent` CLI kept their data folders, so TagTeam follows both under the new name. Conversations go both ways with
+the CLI; the app reads `CLAUDE.md`, Claude's skills and enabled plugins natively, and TagTeam writes `~/.cursor/mcp.json`,
+the `~/.cursor/hooks.json` hook and the claude.ai skill junctions.
+
+The **desktop app** works both ways too. Since version 3.32 it keeps chats in a local *agent host*
+(`~/.grok/agent-host-daemon/sessions`) and, when it starts, migrates older chats from its previous database — but only
+chats that carry the agent's conversation state. TagTeam writes Claude's sessions into that database with the state (the
+same protobuf the CLI uses) and clears them for migration, so the app imports them on its next start, with the full
+history, and you can continue them there; chats made or continued in the app are read from the agent host and reach
+Claude (and the others). Writing happens only while the app is closed (the next run catches up), only for folders the
+app already knows, for the 50 most recent sessions of the last 30 days (like the app's own importer), and it stops with
+a message if an update changes the format. The app's built-in *Import Claude Code Conversations* finds nothing on
+Windows, which is why TagTeam does it.
+
+MCP servers started through `wsl.exe` are launched without a console window (the app's agent worker would otherwise
+open one each time it starts or reloads its MCP servers).
 
 ## 🛠️ Manual commands
 
@@ -209,7 +217,8 @@ Logs: `%TEMP%\tagteam\sincronizar.log` (each run's output in one block, so paral
 
 <details><summary><b>Is this affiliated with Anthropic, Google, xAI or OpenAI?</b></summary>
 
-No. TagTeam is an independent community project. It only reads and writes files on your own machine, in the formats
+No. TagTeam is an independent community project (not affiliated with Anysphere either, the company behind Grok
+Build, formerly Cursor). It only reads and writes files on your own machine, in the formats
 these tools already use.</details>
 
 <details><summary><b>Does it send my conversations anywhere?</b></summary>
@@ -220,7 +229,7 @@ official CLI installers, when you don't have them yet.</details>
 <details><summary><b>Can I use it across several PCs?</b></summary>
 
 Yes. Sync `~/.claude/projects` with whatever you like (git, Syncthing, OneDrive…). On each PC, TagTeam imports the
-Claude sessions into that PC's Gemini, Grok and Codex, remapping paths from other users and drives.</details>
+Claude sessions into that PC's Gemini, Grok, Codex and Grok Build, remapping paths from other users and drives.</details>
 
 <details><summary><b>How do I stop syncing one AI, or uninstall?</b></summary>
 
@@ -231,6 +240,19 @@ copied, and the AIs themselves, stay where they are.</details>
 <details><summary><b>What happens if I continue the same chat in two tools?</b></summary>
 
 Nothing is lost. A copy that was continued is never overwritten; the next sync creates a new version next to it.</details>
+
+<details><summary><b>Grok CLI and Grok Build — aren't they the same?</b></summary>
+
+No. The **Grok CLI** (`grok`, xAI's terminal agent, sessions in `~/.grok/sessions`) and **Grok Build** (formerly
+Cursor: the desktop app and the `cursor-agent` CLI) are separate tools with separate chats. TagTeam syncs both, each in
+its own format.</details>
+
+<details><summary><b>I updated Cursor / Grok Build and my synced chats disappeared from the app</b></summary>
+
+Grok Build 3.32 moved chats to its agent host and only migrated chats with the agent's conversation state, which copies
+from TagTeam 0.5 and older did not have. Update TagTeam (0.6+), close the app and let one sync run (or run
+`python -I sincronizar.py --direcao cursor`): the copies are rewritten with the state and the app imports them the next
+time it opens.</details>
 
 <details><summary><b>Why are some comments in Portuguese?</b></summary>
 
@@ -248,6 +270,7 @@ Not yet: the shortcuts, the Grok picker and some paths are Windows-specific. The
 - [x] Automatic handoff (Claude, Gemini)
 - [x] OpenAI Codex (app + CLI), four-way relay
 - [x] Cursor CLI, five-way relay
+- [x] Grok Build (formerly Cursor) 3.32 desktop app: agent host sessions both ways
 - [ ] macOS and Linux
 - [ ] More agents: Gemini CLI, Copilot CLI
 - [ ] Optional cleanup command for test conversations
@@ -268,7 +291,7 @@ other people find it.
 
 ## 📄 License
 
-[MIT](LICENSE). Claude, Gemini, Antigravity, Grok, OpenAI and Codex are trademarks of their respective owners; TagTeam is not
+[MIT](LICENSE). Claude, Gemini, Antigravity, Grok, Grok Build, Cursor, OpenAI and Codex are trademarks of their respective owners; TagTeam is not
 endorsed by them.
 
 <p align="center"><sub>Built for people who refuse to lose a train of thought to a rate limit.</sub></p>

@@ -404,7 +404,7 @@ footer {
 @media (max-width: 640px) {
   .topbar-inner {
     flex-wrap: wrap;
-    padding: 10px 0;
+    padding: 10px 24px;  /* o topo tambem e .wrap: sem o recuo lateral o logo colava na borda */
     gap: 8px;
   }
 

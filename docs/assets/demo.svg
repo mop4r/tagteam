@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-labelledby="t d">
 <title id="t">TagTeam demo</title>
-<desc id="d">Claude Code hits 95% of its usage limit and writes a handoff; Gemini picks the same conversation up and finishes the step; Grok continues it, and the result is back in Claude Code. OpenAI Codex and Cursor get the same conversation too.</desc>
+<desc id="d">Claude Code hits 95% of its usage limit and writes a handoff; Gemini picks the same conversation up and finishes the step; Grok continues it, and the result is back in Claude Code. OpenAI Codex and Grok Build (formerly Cursor) get the same conversation too.</desc>
 <defs><linearGradient id="fundo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B0F19"/><stop offset="1" stop-color="#17132B"/></linearGradient></defs>
 <rect width="1200" height="540" rx="24" fill="url(#fundo)"/>
 <g font-family="ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace">

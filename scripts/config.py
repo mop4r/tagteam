@@ -13,7 +13,7 @@ import tempfile
 
 IAS = ("antigravity", "grok", "codex", "cursor")
 NOMES = {"claude": "Claude Code", "antigravity": "Gemini (Antigravity)", "grok": "Grok CLI", "codex": "OpenAI Codex",
-         "cursor": "Cursor"}
+         "cursor": "Grok Build (Cursor)"}
 VERSAO = 1
 MAX_CONFIG = 64 * 1024
 MAX_PASTAS_EXCLUIDAS = 200

@@ -1,13 +1,13 @@
 ---
 name: tagteam
-description: Use when the user mentions TagTeam (its installer, monitor or tagteam.py, ~/.tagteam/config.json), switching between Claude Code, Gemini (Google Antigravity app or agy CLI), the Grok CLI, OpenAI Codex (Codex app and CLI) and Cursor when a usage limit runs out, adding or removing an AI from the sync, continuing a Claude conversation in Gemini, Grok or Codex (or one of theirs in Claude), conversations missing on one side, a "## Handoff to ..." message, ~/.gemini (GEMINI.md, config/skills.json, hooks.json), ~/.grok (AGENTS.md, config.toml, sessions), ~/.codex (AGENTS.md, hooks.json, codex resume), "trajectory not found" or "trajectory db is not initialized".
+description: Use when the user mentions TagTeam (its installer, monitor or tagteam.py, ~/.tagteam/config.json), switching between Claude Code, Gemini (Google Antigravity app or agy CLI), the Grok CLI, OpenAI Codex (Codex app and CLI) and Grok Build (formerly Cursor: desktop app and cursor-agent CLI) when a usage limit runs out, adding or removing an AI from the sync, continuing a Claude conversation in Gemini, Grok or Codex (or one of theirs in Claude), conversations missing on one side, a "## Handoff to ..." message, ~/.gemini (GEMINI.md, config/skills.json, hooks.json), ~/.grok (AGENTS.md, config.toml, sessions), ~/.codex (AGENTS.md, hooks.json, codex resume), "trajectory not found", "trajectory db is not initialized", Grok Build/Cursor chats missing after the 3.32 update (agent host, ~/.grok/agent-host-daemon), or pausing the sync while editing the scripts (dev.py).
 ---
 
-# TagTeam: one conversation across Claude Code, Gemini, Grok, Codex and Cursor
+# TagTeam: one conversation across Claude Code, Gemini, Grok, Codex and Grok Build (Cursor)
 
 ## Overview
 The user alternates between Claude Code, Google Antigravity (Gemini; app and `agy` CLI), the Grok CLI and OpenAI
-Codex (app and CLI, sharing `~/.codex`) when one of them hits its usage limit. TagTeam keeps the five in step (Cursor: the `cursor-agent` CLI, chats in `~/.cursor/chats`):
+Codex (app and CLI, sharing `~/.codex`) when one of them hits its usage limit. TagTeam keeps the five in step (Grok Build, formerly Cursor: the `cursor-agent` CLI, chats in `~/.cursor/chats`, and the desktop app, chats in its agent host `~/.grok/agent-host-daemon/sessions` since 3.32):
 - **Environment:** Gemini and Grok read the same rules (`~/.claude/CLAUDE.md`), skills, Claude plugins and MCP
   servers, by reference (`scripts/instalar.py`); Codex gets a generated block in `~/.codex/AGENTS.md` pointing at the
   same rules.
@@ -28,6 +28,10 @@ Codex (app and CLI, sharing `~/.codex`) when one of them hits its usage limit. T
   already runs it.
 - Sync by hand: `python -I scripts/sincronizar.py [--direcao antigravity|claude|grok|claude-de-grok|codex|claude-de-codex|cursor|claude-de-cursor] [--sessao|--cascade|--grok|--codex|--cursor <id>] [--seco] [--forcar]`.
 - Tests: `python -m unittest discover -s scripts -p "test_*.py"`.
+- Editing the scripts: hooks run them in place, through `rodar.py`. Before changing what a run writes or deletes in
+  another AI's storage, `python -I scripts/dev.py pausar "why"` (automatic runs then write nothing; expires in 8 h);
+  test by hand (`sincronizar.py --seco` and manual runs still work); `python -I scripts/dev.py liberar` runs the suite
+  and lifts the pause only when it is green.
 - Log: `%TEMP%\tagteam\sincronizar.log` (written in one block per run by `rodar.py`). State per PC:
   `~/.tagteam/estado-<PC>.json`; one JSON line per run in `~/.tagteam/eventos-<PC>.jsonl` (what the monitor reads).
 
@@ -66,6 +70,8 @@ yourself from the last messages, then continue.
 | Antigravity hook doesn't run | `NoDefaultCurrentDirectoryInExePath=1` | command is `.\gancho-antigravity.cmd` (already written that way) |
 | Nothing happens on a PC | Antigravity has no native conversation yet | open it and send "hi" once |
 | Codex conversation never reaches Claude | Codex runs hook commands through PowerShell (a quoted path alone is just a string) or the hook is not trusted | `instalar.py` writes `& "python.exe" -I "gancho_codex.py"` and marks only its own hooks as trusted through Codex's API |
+| Grok Build / Cursor app list empty after updating to 3.32 | the app moved chats to its agent host and its one-time migration skips chats without the agent's conversation state (`listing:no-head` in `agent-host-import-ledger.json`) | TagTeam 0.6+ rewrites the copies with the state and clears them in the ledger; with the app closed, one sync run, then open the app |
+| A console window opens when the Grok Build app starts | its agent worker starts stdio MCP servers with a visible console; `wsl.exe` ones show | `instalar.py` routes them through `mcp_oculto.py` under `pythonw` |
 | `c>x recusadas_pelo_codex` | Codex's importer skips, silently, sessions whose working folder doesn't exist on this PC | TagTeam imports a trimmed copy with this PC's folder (`codex.preparar`) |
 
 Deep dive: `docs/HOW-IT-WORKS.md`.

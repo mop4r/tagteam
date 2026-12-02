@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex &amp; Cursor Conversations</title>
-  <meta name="description" content="Keep one coding conversation alive across Claude Code, Google Gemini (Antigravity app and agy CLI), Grok CLI, OpenAI Codex (app and CLI) and Cursor (CLI and app). Two-way native session sync, shared CLAUDE.md/skills/MCP, and automatic 95% usage-limit handoff.">
+  <title>TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, OpenAI Codex &amp; Grok Build (Cursor) Conversations</title>
+  <meta name="description" content="Keep one coding conversation alive across Claude Code, Google Gemini (Antigravity app and agy CLI), Grok CLI, OpenAI Codex (app and CLI) and Grok Build, formerly Cursor (CLI and app). Two-way native session sync, shared CLAUDE.md/skills/MCP, and automatic 95% usage-limit handoff.">
   <meta name="robots" content="index, follow">
   <meta name="google-site-verification" content="U5uMQXsDR6NnZyRHUvWsYW4ielVy_WCR8aLg48kAmsM">
   <!-- nosemgrep: html.security.audit.missing-integrity.missing-integrity (canonical/hreflang metadata only, not fetched subresources) -->
@@ -20,16 +20,16 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="TagTeam">
   <meta property="og:title" content="TagTeam — One conversation, five AI coding agents">
-  <meta property="og:description" content="Sync Claude Code, Gemini (Antigravity / agy CLI), Grok CLI, OpenAI Codex and Cursor sessions both ways with automatic usage-limit handoff notes. Local, zero dependencies, MIT.">
+  <meta property="og:description" content="Sync Claude Code, Gemini (Antigravity / agy CLI), Grok CLI, OpenAI Codex and Grok Build (formerly Cursor) sessions both ways with automatic usage-limit handoff notes. Local, zero dependencies, MIT.">
   <meta property="og:url" content="https://mop4r.github.io/tagteam/">
   <meta property="og:image" content="https://mop4r.github.io/tagteam/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="TagTeam banner: Claude Code, Gemini Antigravity, Grok CLI, OpenAI Codex and Cursor sharing one conversation">
+  <meta property="og:image:alt" content="TagTeam banner: Claude Code, Gemini Antigravity, Grok CLI, OpenAI Codex and Grok Build sharing one conversation">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, Codex &amp; Cursor">
-  <meta name="twitter:description" content="Hit a Claude Code 5-hour usage limit? Tag out and continue the same session in Gemini Antigravity, Grok CLI, OpenAI Codex or Cursor with automatic handoff.">
+  <meta name="twitter:title" content="TagTeam — Sync Claude Code, Gemini (Antigravity), Grok CLI, Codex &amp; Grok Build">
+  <meta name="twitter:description" content="Hit a Claude Code 5-hour usage limit? Tag out and continue the same session in Gemini Antigravity, Grok CLI, OpenAI Codex or Grok Build (Cursor) with automatic handoff.">
   <meta name="twitter:image" content="https://mop4r.github.io/tagteam/assets/og-image.png">
 
   <link rel="stylesheet" href="styles.css">
@@ -43,11 +43,11 @@
         "name": "TagTeam",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Windows 10, Windows 11",
-        "softwareVersion": "0.5.1",
+        "softwareVersion": "0.6.0",
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://mop4r.github.io/tagteam/",
         "codeRepository": "https://github.com/mop4r/tagteam",
-        "description": "Local two-way conversation sync and automatic usage-limit handoff between Claude Code, Google Gemini (Antigravity desktop app and agy CLI), xAI Grok CLI, OpenAI Codex (desktop app and CLI) and Cursor (CLI and app).",
+        "description": "Local two-way conversation sync and automatic usage-limit handoff between Claude Code, Google Gemini (Antigravity desktop app and agy CLI), xAI Grok CLI, OpenAI Codex (desktop app and CLI) and Grok Build, formerly Cursor (desktop app and cursor-agent CLI).",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -60,10 +60,10 @@
         "mainEntity": [
           {
             "@type": "Question",
-            "name": "How does TagTeam continue a Claude Code conversation in Gemini Antigravity, Grok CLI, OpenAI Codex or Cursor?",
+            "name": "How does TagTeam continue a Claude Code conversation in Gemini Antigravity, Grok CLI, OpenAI Codex or Grok Build (Cursor)?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Hooks in Claude Code, Antigravity, Grok CLI, OpenAI Codex and Cursor trigger TagTeam after replies to mirror sessions directly in each tool's native format (Claude JSONL, Antigravity SQLite + protobuf, Grok ACP JSONL, Codex app-server and Cursor SQLite), so claude --resume, agy, Antigravity, grok --resume, codex resume, cursor-agent --resume and the Cursor app all list the same conversations."
+              "text": "Hooks in Claude Code, Antigravity, Grok CLI, OpenAI Codex and Grok Build (formerly Cursor) trigger TagTeam after replies to mirror sessions directly in each tool's native format (Claude JSONL, Antigravity SQLite + protobuf, Grok ACP JSONL, Codex app-server and the Grok Build agent format, also used by its desktop app's agent host), so claude --resume, agy, Antigravity, grok --resume, codex resume, cursor-agent --resume and the Grok Build app all list the same conversations."
             }
           },
           {
@@ -80,6 +80,22 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "No. TagTeam runs 100% locally with Python standard library file I/O and the local servers of Antigravity and Codex. There is no telemetry, no remote server, and no API key required."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "My synced chats disappeared from Grok Build (Cursor) after updating. How do I get them back?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Grok Build 3.32 moved chats into a local agent host and only migrated chats that carry the agent's conversation state, which copies from TagTeam 0.5 and older did not have. Update TagTeam to 0.6 or newer, close the app and let one sync run: the copies are rewritten with the state and the app imports them the next time it opens."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Are the Grok CLI and Grok Build the same tool?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The Grok CLI (grok, xAI's terminal agent) and Grok Build (formerly Cursor: the desktop app and the cursor-agent CLI) keep separate chats. TagTeam syncs both, each in its own format."
             }
           }
         ]
@@ -107,7 +123,7 @@
 
   <main class="wrap">
     <section class="hero" style="border-top: none;">
-      <h1>One conversation across Claude Code, Gemini, Grok CLI, OpenAI Codex and Cursor.</h1>
+      <h1>One conversation across Claude Code, Gemini, Grok CLI, OpenAI Codex and Grok Build.</h1>
       <p class="lead">
         When a 5-hour usage limit hits mid-refactor, switch tools without starting over.
         TagTeam mirrors your real native sessions both ways and writes a five-line handoff note before stopping.
@@ -117,7 +133,7 @@
         <li><span class="dot dot-gemini" aria-hidden="true"></span>Gemini · Antigravity &amp; agy CLI</li>
         <li><span class="dot dot-grok" aria-hidden="true"></span>Grok CLI</li>
         <li><span class="dot dot-codex" aria-hidden="true"></span>OpenAI Codex · app &amp; CLI</li>
-        <li><span class="dot dot-cursor" aria-hidden="true"></span>Cursor · CLI &amp; app</li>
+        <li><span class="dot dot-cursor" aria-hidden="true"></span>Grok Build (formerly Cursor) · app &amp; CLI</li>
       </ul>
       <div class="actions">
         <a class="btn btn-primary" href="#install">Install on Windows</a>
@@ -138,7 +154,7 @@
         <button class="copy-btn" type="button" data-copy="install-cmd">Copy</button>
         <pre id="install-cmd">irm https://mop4r.github.io/tagteam/install.ps1 | iex</pre>
       </div>
-      <p>The setup shows which AIs are installed on your PC, you check the ones to sync and pick the options (default folder, the same Claude environment in each AI, shortcuts, status line, handoff, folders that never leave Claude) and watch it install step by step. It installs the official <code>agy</code>, <code>grok</code> and <code>codex</code> CLIs only for the AIs you check. Sign in once to each CLI, then keep working: every session shows up natively in <code>claude --resume</code>, the Antigravity sidebar, the <code>Agy CLI --resume</code> picker, <code>Grok --resume</code>, the Codex app, <code>Codex --resume</code> and <code>Cursor CLI --resume</code>.</p>
+      <p>The setup shows which AIs are installed on your PC, you check the ones to sync and pick the options (default folder, the same Claude environment in each AI, shortcuts, status line, handoff, folders that never leave Claude) and watch it install step by step. It installs the official <code>agy</code>, <code>grok</code> and <code>codex</code> CLIs only for the AIs you check. Sign in once to each CLI, then keep working: every session shows up natively in <code>claude --resume</code>, the Antigravity sidebar, the <code>Agy CLI --resume</code> picker, <code>Grok --resume</code>, the Codex app, <code>Codex --resume</code>, the Grok Build app and <code>Cursor CLI --resume</code>.</p>
       <figure class="demo-frame">
         <img src="assets/screens/monitor-en.png" width="1116" height="612" loading="lazy" alt="TagTeam monitor in the terminal: per-AI health, chats synced in each direction, recent runs and errors">
         <figcaption>Open TagTeam again and it is a live monitor: health, chats per AI, recent runs and errors. Add or remove an AI, change options, repair, update or uninstall from there.</figcaption>
@@ -147,7 +163,7 @@
       <ul class="feature-list">
         <li>
           <strong>Five-way native sync</strong>
-          <span>Claude JSONL, Antigravity SQLite + protobuf (desktop app and CLI), Grok ACP JSONL, OpenAI Codex (through its official local app-server API) and the Cursor chat store stay in sync through hooks.</span>
+          <span>Claude JSONL, Antigravity SQLite + protobuf (desktop app and CLI), Grok ACP JSONL, OpenAI Codex (through its official local app-server API) and the Grok Build (Cursor) agent store stay in sync through hooks.</span>
         </li>
         <li>
           <strong>Automatic 95% limit handoff</strong>
@@ -155,7 +171,7 @@
         </li>
         <li>
           <strong>Same rules, skills and MCP servers</strong>
-          <span>Gemini, Grok, Codex and Cursor use your <code>~/.claude/CLAUDE.md</code>, skills, plugins, and MCP servers without duplicating files.</span>
+          <span>Gemini, Grok, Codex and Grok Build use your <code>~/.claude/CLAUDE.md</code>, skills, plugins, and MCP servers without duplicating files.</span>
         </li>
         <li>
           <strong>Conflict-safe and 100% local</strong>
@@ -174,7 +190,7 @@
               <th>Gemini (Antigravity / agy)</th>
               <th>Grok CLI</th>
               <th>OpenAI Codex</th>
-              <th>Cursor</th>
+              <th>Grok Build (Cursor)</th>
             </tr>
           </thead>
           <tbody>
@@ -241,16 +257,24 @@
     <section id="faq">
       <h2>Frequently asked questions</h2>
       <details>
-        <summary>How does TagTeam continue a Claude Code conversation in Gemini Antigravity or Grok CLI?</summary>
-        <p>Hooks in Claude Code, Antigravity and Grok CLI call TagTeam after replies (throttled to once every 2 minutes per conversation). TagTeam converts and writes directly to each agent's native session storage so resume works inside each tool.</p>
+        <summary>How does TagTeam continue a Claude Code conversation in Gemini Antigravity, Grok CLI, OpenAI Codex or Grok Build (Cursor)?</summary>
+        <p>Hooks in Claude Code, Antigravity, Grok CLI, OpenAI Codex and Grok Build call TagTeam after replies (throttled to once every 2 minutes per conversation). TagTeam converts and writes directly to each agent's native session storage so resume works inside each tool.</p>
       </details>
       <details>
         <summary>Does it send my code or chats to a remote server?</summary>
-        <p>No. Everything is local file I/O plus Antigravity's local language server. No telemetry, no proxy, and no third-party API keys.</p>
+        <p>No. Everything is local file I/O plus the local servers of Antigravity and Codex. No telemetry, no proxy, and no third-party API keys.</p>
       </details>
       <details>
         <summary>Can I sync across multiple Windows PCs?</summary>
         <p>Yes. Sync <code>~/.claude/projects</code> with git, Syncthing, or OneDrive. TagTeam keeps sync state per PC and remaps workspace paths across different usernames and drives.</p>
+      </details>
+      <details>
+        <summary>My synced chats disappeared from Grok Build (Cursor) after updating. How do I get them back?</summary>
+        <p>Grok Build 3.32 moved chats into a local agent host and only migrated chats that carry the agent's conversation state, which copies from TagTeam 0.5 and older did not have. Update TagTeam to 0.6 or newer, close the app and let one sync run: the copies are rewritten with the state and the app imports them the next time it opens.</p>
+      </details>
+      <details>
+        <summary>Are the Grok CLI and Grok Build the same tool?</summary>
+        <p>No. The Grok CLI (<code>grok</code>, xAI's terminal agent) and Grok Build (formerly Cursor: the desktop app and the <code>cursor-agent</code> CLI) keep separate chats. TagTeam syncs both, each in its own format.</p>
       </details>
       <details>
         <summary>What about macOS and Linux?</summary>
@@ -261,7 +285,7 @@
 
   <footer>
     <div class="wrap footer-inner">
-      <span>TagTeam — MIT License. Independent open-source project, not affiliated with Anthropic, Google, xAI, OpenAI or Anysphere (Cursor).</span>
+      <span>TagTeam — MIT License. Independent open-source project, not affiliated with Anthropic, Google, xAI, OpenAI or Anysphere (Grok Build, formerly Cursor).</span>
       <span>
         <a href="https://github.com/mop4r/tagteam">GitHub</a> ·
         <a href="https://github.com/mop4r/tagteam/releases">Releases</a> ·

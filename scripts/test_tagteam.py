@@ -52,7 +52,7 @@ class TestAssistente(ComTeclas):
         self.assertFalse(por_ia["grok"]["marcado"])
         self.assertTrue(por_ia["grok"]["pode"])                     # o TagTeam instala o Grok CLI
         self.assertFalse(por_ia["cursor"]["pode"])                  # o Cursor a pessoa instala antes
-        self.assertIn("instale o Cursor", por_ia["cursor"]["desc"])
+        self.assertIn("instale o Grok Build (Cursor)", por_ia["cursor"]["desc"])
 
     def test_fluxo_inteiro_grava_a_config_e_instala(self):
         # baixo -> Grok, espaco marca; baixo -> Codex, espaco desmarca; Enter; opcoes: C continua; resumo: Enter

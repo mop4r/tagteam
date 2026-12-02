@@ -34,7 +34,10 @@ PARTES = {
     "grok": {"cli": [os.path.join(CASA, ".grok", "bin", "grok.exe")]},
     "codex": {"cli": [os.path.join(LOCAL, "Programs", "OpenAI", "Codex", "bin", "codex.exe")], "which": "codex",
               "app": glob.glob(os.path.join(LOCAL, "Packages", "OpenAI.Codex*"))},
-    "cursor": {"app": [os.path.join(LOCAL, "Programs", "cursor", "Cursor.exe")],
+    # Grok Build (antigo Cursor): o instalador por usuario usa LOCALAPPDATA; o de maquina, Program Files
+    "cursor": {"app": [os.path.join(LOCAL, "Programs", "cursor", "Cursor.exe")] +
+                      [os.path.join(os.environ.get(v, ""), "cursor", "Cursor.exe") for v in ("ProgramFiles", "ProgramW6432")
+                       if os.environ.get(v)],
                "cli": [os.path.join(LOCAL, "cursor-agent", "cursor-agent.cmd")]},
 }
 # a IA pode ser instalada pelo TagTeam (instalador oficial do CLI) mesmo sem estar no PC
