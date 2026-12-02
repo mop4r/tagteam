@@ -192,7 +192,9 @@ python -I sincronizar.py                       # sync everything, every directio
 python -I sincronizar.py --direcao grok        # Claude -> Grok only   (antigravity | claude | grok | claude-de-grok | codex | claude-de-codex | cursor | claude-de-cursor)
 python -I sincronizar.py --sessao <claude-id>  # one Claude session    (--cascade <gemini-id> / --grok <grok-id> / --codex <codex-id> / --cursor <cursor-id>)
 python -I sincronizar.py --forcar              # rewrite / recreate deleted copies (never a continued one)
-python -m unittest discover -p "test_*.py"     # 160+ tests (the Codex ones run the real Codex in a throwaway folder)
+python -m unittest discover -p "test_*.py"     # 300+ tests (the Codex ones run the real Codex in a throwaway folder)
+python -I dev.py pausar "why"                  # hacking on the scripts: automatic runs (hooks) write nothing for 8 h
+python -I dev.py liberar                       # runs the test suite; the pause only ends if it is green
 ```
 
 | Environment variable | Default | What it does |

@@ -11,6 +11,7 @@ import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
+import dev  # noqa: E402
 import gancho  # noqa: E402
 import registro  # noqa: E402
 
@@ -28,6 +29,11 @@ def main(argv):
         return 2                                    # so roda os scripts do proprio TagTeam
     script, args = argv[0], argv[1:]
     cabecalho = f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} {script} {' '.join(args)}\n"
+    pausa = dev.pausa_ativa()
+    if pausa is not None:                           # alguem esta mudando os scripts: a rodada automatica nao grava
+        registro.anexar(LOG, cabecalho + f"pausado (dev.py) ate {time.strftime('%d/%m %H:%M', time.localtime(pausa['ate']))}:"
+                        f" {pausa['motivo']}\n", registro.MAX_LOG)
+        return 0
     try:
         r = subprocess.run([sys.executable, "-I", os.path.join(AQUI, script), *args], stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=prazo, check=False)

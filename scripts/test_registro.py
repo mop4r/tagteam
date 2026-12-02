@@ -73,6 +73,13 @@ class TestRegistro(unittest.TestCase):
 
 
 class TestRodar(unittest.TestCase):
+    def setUp(self):
+        estado = tempfile.mkdtemp()                     # nunca a pausa real (dev.py) de quem roda os testes
+        self.addCleanup(shutil.rmtree, estado, True)
+        p = mock.patch.dict(os.environ, {"TAGTEAM_STATE_DIR": estado})
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_so_roda_scripts_do_tagteam(self):
         import rodar
         self.assertEqual(rodar.main(["../../outro.py"]), 2)
