@@ -111,7 +111,8 @@ Atualizou o Cursor / Grok Build e as conversas sincronizadas sumiram do app? Atu
 deixe uma sincronização rodar (ou `python -I sincronizar.py --direcao cursor`): as cópias são regravadas com o estado e
 o app importa na próxima abertura.
 
-Servidores MCP que rodam pelo `wsl.exe` abrem sem janela de console (o worker do app abria uma a cada abertura).
+Servidores MCP locais (`node.exe`, `wsl.exe`…) abrem sem janela de console (o worker do app abria um terminal para
+cada um a cada abertura).
 
 **Grok CLI e Grok Build são ferramentas diferentes:** o Grok CLI (`grok`, da xAI, sessões em `~/.grok/sessions`) e o
 Grok Build (antigo Cursor) têm conversas separadas; o TagTeam sincroniza os dois, cada um no seu formato.

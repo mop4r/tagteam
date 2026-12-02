@@ -189,8 +189,8 @@ app already knows, for the 50 most recent sessions of the last 30 days (like the
 a message if an update changes the format. The app's built-in *Import Claude Code Conversations* finds nothing on
 Windows, which is why TagTeam does it.
 
-MCP servers started through `wsl.exe` are launched without a console window (the app's agent worker would otherwise
-open one each time it starts or reloads its MCP servers).
+Local MCP servers (`node.exe`, `wsl.exe`…) are launched without a console window (the app's agent worker would
+otherwise open a terminal for each one every time it starts or reloads them).
 
 ## 🛠️ Manual commands
 

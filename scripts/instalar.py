@@ -711,15 +711,19 @@ def _pythonw():
 
 
 def _sem_janela_no_cursor(definicao):
-    """O worker do app do Cursor (3.32+) lanca os MCPs de stdio com console visivel: o que roda pelo wsl.exe abria uma
-    janela a cada abertura e recarga do app. Esse passa pelo mcp_oculto.py no pythonw (sem console, filho com
-    CREATE_NO_WINDOW). Sem pythonw, ou fora do Windows, fica como esta."""
+    """O worker do app do Grok Build (antigo Cursor, 3.32+) lanca os MCPs de stdio com console visivel: cada servidor
+    local (wsl.exe, node.exe...) abria uma janela de terminal a cada abertura e recarga do app. Todo servidor cujo
+    comando e um .exe passa pelo mcp_oculto.py no pythonw (sem console; o filho nasce com CREATE_NO_WINDOW e herda os
+    pipes). Comando sem caminho ("node") e resolvido pelo PATH aqui. .cmd/.bat, comando que nao se acha, sem pythonw
+    ou fora do Windows: fica como esta."""
+    import shutil
     cmd, args = definicao.get("command"), definicao.get("args", [])
     pythonw = _pythonw() if os.name == "nt" else None
-    if (not pythonw or not isinstance(cmd, str) or not isinstance(args, list)
-            or os.path.basename(cmd).lower() not in ("wsl.exe", "wsl") or not all(isinstance(a, str) for a in args)):
+    if not pythonw or not isinstance(cmd, str) or not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         return definicao
-    exe = cmd if os.path.isabs(cmd) else os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wsl.exe")
+    exe = cmd if os.path.isabs(cmd) else shutil.which(cmd)
+    if not exe or not exe.lower().endswith(".exe") or os.path.normcase(exe) == os.path.normcase(pythonw):
+        return definicao
     return {**definicao, "command": pythonw, "args": ["-I", os.path.join(AQUI, "mcp_oculto.py"), exe, *args]}
 
 

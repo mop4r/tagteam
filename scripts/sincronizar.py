@@ -124,6 +124,7 @@ def ler_estado():
         "exportadas_cursor": _filtrar(d, "exportadas_cursor", com_turnos),
         "importadas_cursor_app": _filtrar(d, "importadas_cursor_app",
                                           lambda _k, v: _entrada_valida(v, "id") and isinstance(v.get("mensagens"), int)),
+        "vistas_cursor_host": _filtrar(d, "vistas_cursor_host", lambda k, v: ID_RE.match(str(k)) and isinstance(v, str)),
     }
 
 
@@ -1476,12 +1477,18 @@ def _avancar_de_cursor_host(ctx, sid, assin, perguntas, conv):
     return _aplicar_fast_forward(ctx, imp_ua, sessao_origem, novos, "cursor", base_sync, "u>c")
 
 
-def _host_para_claude(ctx, copias):
-    """Conversas do app 3.32+ (agent host) viram "[Cursor] ..." no Claude; copia do TagTeam nao continuada fica."""
+def _marca_host(meta):
+    return f"{meta.get('latestRootBlobIdHex')}:{meta.get('updatedAtMs')}"
+
+
+def _host_para_claude(ctx, copias, so=None):
+    """Conversas do app 3.32+ (agent host) viram "[Cursor] ..." no Claude; copia do TagTeam nao continuada fica.
+    so: so estes ids (as que mudaram desde a ultima olhada), sem o filtro da rodada."""
     a, estado, cont = ctx["a"], ctx["estado"], ctx["cont"]
-    for sid, _meta in cursor_host.sessoes():
-        if _cursor_pular_filtro(a, sid):
+    for sid, meta in cursor_host.sessoes():
+        if (sid not in so) if so is not None else _cursor_pular_filtro(a, sid):
             continue
+        erros = cont["erro"]
         try:
             conv, assin, perguntas = cursor_host.ler(sid)
             if sid in copias and perguntas <= copias[sid].get("perguntas", perguntas):
@@ -1501,6 +1508,23 @@ def _host_para_claude(ctx, copias):
         except (OSError, ValueError, KeyError, sqlite3.Error) as e:
             cont["erro"] += 1
             print(f"erro na conversa {sid} (app do cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)
+        finally:
+            if not a.seco and cont["erro"] == erros:      # vista: a proxima rodada so olha de novo se ela mudar
+                estado["vistas_cursor_host"][sid] = _marca_host(meta)
+
+
+def host_mudadas_para_claude(a, estado, cont, novas):
+    """Rodada de uma conversa so (o hook do Claude roda --sessao): o app 3.32+ nao chama o hook do Cursor, entao aqui
+    tambem entram as sessoes do agent host que mudaram desde a ultima olhada (so meta.json lido para decidir)."""
+    if not cursor_host.existe():
+        return
+    vistas = estado["vistas_cursor_host"]
+    mudadas = {sid for sid, meta in cursor_host.sessoes() if vistas.get(sid) != _marca_host(meta)}
+    if mudadas:
+        copias = {r["id"]: r for r in estado["importadas_cursor_app"].values()}
+        _host_para_claude({"a": a, "estado": estado, "cont": cont, "novas": novas}, copias, so=mudadas)
+        if not a.seco:
+            gravar_estado(estado)
 
 
 def _copia_nao_continuada(cid, dados, copias):
@@ -1584,6 +1608,10 @@ def rodar_direcoes(a, estado, cont, srv, ativas):
             _codex(a, estado, cont, srv, fn, *extra)
         else:
             fn(a, estado, cont, *extra)
+    # rodada de uma conversa so de outra IA (o hook do Claude, do Grok...): o app do Grok Build nao avisa, entao
+    # aproveita para trazer o que mudou nele
+    if "cursor" in ativas and a.direcao == "ambas" and (a.sessao or a.cascade or a.grok or a.codex):
+        host_mudadas_para_claude(a, estado, cont, novas)
     return novas
 
 

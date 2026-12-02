@@ -71,7 +71,7 @@ yourself from the last messages, then continue.
 | Nothing happens on a PC | Antigravity has no native conversation yet | open it and send "hi" once |
 | Codex conversation never reaches Claude | Codex runs hook commands through PowerShell (a quoted path alone is just a string) or the hook is not trusted | `instalar.py` writes `& "python.exe" -I "gancho_codex.py"` and marks only its own hooks as trusted through Codex's API |
 | Grok Build / Cursor app list empty after updating to 3.32 | the app moved chats to its agent host and its one-time migration skips chats without the agent's conversation state (`listing:no-head` in `agent-host-import-ledger.json`) | TagTeam 0.6+ rewrites the copies with the state and clears them in the ledger; with the app closed, one sync run, then open the app |
-| A console window opens when the Grok Build app starts | its agent worker starts stdio MCP servers with a visible console; `wsl.exe` ones show | `instalar.py` routes them through `mcp_oculto.py` under `pythonw` |
+| Console windows open when the Grok Build app starts | its agent worker starts stdio MCP servers with a visible console (`node.exe`, `wsl.exe`…) | `instalar.py` routes every local `.exe` server through `mcp_oculto.py` under `pythonw` |
 | `c>x recusadas_pelo_codex` | Codex's importer skips, silently, sessions whose working folder doesn't exist on this PC | TagTeam imports a trimmed copy with this PC's folder (`codex.preparar`) |
 
 Deep dive: `docs/HOW-IT-WORKS.md`.

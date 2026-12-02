@@ -175,8 +175,12 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
 - A copy records how many questions it had: the same number = mirror (never goes back); more = continued in the app
   (fast-forwarded onto the Claude session, or a new Claude version when Claude moved too). A chat deleted in the app
   after migration (in `held`, no session folder) never comes back. The CLI and the app are separate destinations.
-- The app's agent worker starts stdio MCP servers with a visible console. `instalar.py` writes servers launched through
-  `wsl.exe` as `pythonw -I mcp_oculto.py <wsl.exe> …`, whose child runs with `CREATE_NO_WINDOW` and the same pipes.
+- The app's agent worker starts stdio MCP servers with a visible console. `instalar.py` writes every local server whose
+  command is an `.exe` (resolved through `PATH` when it has no folder, like `node`) as `pythonw -I mcp_oculto.py <exe> …`,
+  whose child runs with `CREATE_NO_WINDOW` and the same pipes; `.cmd`/`.bat` and remote servers stay as they are.
+- The app fires `~/.cursor/hooks.json` (`stop`) for its own chats. As a safety net, a run for one conversation of
+  another AI (the Claude hook's `--sessao`, for instance) also checks the agent host and syncs every session whose
+  `meta.json` changed since the last look (`vistas_cursor_host` in the state: root id + `updatedAtMs`).
 
 ## Setup, options and the monitor
 

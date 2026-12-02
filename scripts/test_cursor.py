@@ -370,6 +370,13 @@ class TestApp(Base):
 
 
 class TestGancho(unittest.TestCase):
+    def setUp(self):
+        pasta = tempfile.mkdtemp()                       # nunca o registro real do hook (gancho-cursor.log) de quem roda
+        self.addCleanup(shutil.rmtree, pasta, True)
+        p = mock.patch.object(gancho, "PASTA", pasta)
+        p.start()
+        self.addCleanup(p.stop)
+
     def chamar(self, entrada):
         with mock.patch.object(gancho, "lancar") as lancar, mock.patch.object(gancho, "quando_rodar", return_value=("agora", 0)), \
                 mock.patch("sys.stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(entrada).encode()))):
@@ -417,23 +424,33 @@ class TestInstalar(unittest.TestCase):
                                               "so-cursor": {"url": "u"}})
 
 
-    def test_mcp_pelo_wsl_vai_sem_janela_e_os_outros_ficam(self):
-        wsl = r"C:\Program Files\WSL\wsl.exe"
+    def test_mcp_local_vai_sem_janela(self):
+        wsl, node = r"C:\Program Files\WSL\wsl.exe", r"C:\Program Files\nodejs\node.exe"
         claude = {"mcpServers": {"linux": {"command": wsl, "args": ["-d", "U", "--exec", "/bin/x", "mcp"]},
-                                 "curto": {"command": "wsl", "args": ["x"]},
                                  "node": {"command": "node", "args": ["a.mjs"]},
-                                 "args_ruins": {"command": wsl, "args": [1]}}}
+                                 "lote": {"command": "ferramenta", "args": []},
+                                 "sumido": {"command": "nao-existe", "args": []},
+                                 "args_ruins": {"command": wsl, "args": [1]},
+                                 "remoto": {"url": "https://h"}}}
+        achados = {"node": node, "ferramenta": r"C:\x\ferramenta.cmd"}
         with mock.patch.object(instalar, "ler_json", return_value=claude), mock.patch("os.name", "nt"), \
-                mock.patch.object(instalar, "_pythonw", lambda: r"C:\py\pythonw.exe"):
+                mock.patch.object(instalar, "_pythonw", lambda: r"C:\py\pythonw.exe"), \
+                mock.patch("shutil.which", lambda c: achados.get(c)):
             s = instalar.montar_mcp_cursor({})["mcpServers"]
         oculto = os.path.join(instalar.AQUI, "mcp_oculto.py")
         self.assertEqual(s["linux"], {"command": r"C:\py\pythonw.exe",
                                       "args": ["-I", oculto, wsl, "-d", "U", "--exec", "/bin/x", "mcp"]})
-        self.assertTrue(os.path.isabs(s["curto"]["args"][2]))                 # "wsl" sem caminho vira o do System32
-        self.assertEqual(s["node"], {"command": "node", "args": ["a.mjs"]})
-        self.assertEqual(s["args_ruins"]["command"], wsl)                      # nao se entende: fica como esta
+        self.assertEqual(s["node"]["args"][:4], ["-I", oculto, node, "a.mjs"])     # "node" resolvido pelo PATH
+        self.assertEqual(s["lote"], {"command": "ferramenta", "args": []})           # .cmd fica como esta
+        self.assertEqual(s["sumido"], {"command": "nao-existe", "args": []})         # nao achou: fica
+        self.assertEqual(s["args_ruins"]["command"], wsl)                             # nao se entende: fica
+        self.assertEqual(s["remoto"], {"url": "https://h"})
         with mock.patch.object(instalar, "ler_json", return_value=claude), mock.patch.object(instalar, "_pythonw", lambda: None):
             self.assertEqual(instalar.montar_mcp_cursor({})["mcpServers"]["linux"]["command"], wsl)   # sem pythonw
+        ja = {"mcpServers": {"x": {"command": r"C:\py\pythonw.exe", "args": ["-I", oculto, node]}}}
+        with mock.patch.object(instalar, "ler_json", return_value=ja), mock.patch("os.name", "nt"), \
+                mock.patch.object(instalar, "_pythonw", lambda: r"C:\py\pythonw.exe"):
+            self.assertEqual(instalar.montar_mcp_cursor({})["mcpServers"]["x"]["command"], r"C:\py\pythonw.exe")  # nao embrulha 2x
 
 
 class TestMcpOculto(unittest.TestCase):

@@ -479,6 +479,30 @@ class TestFluxoHost(TestFluxo):
         self.assertEqual(textos[-2:], ["continuei no app", "r:continuei no app"])
         self.assertEqual(estado["importadas_cursor_app"][self.SESSAO]["perguntas"], 3)
 
+    def test_host_rodada_de_outra_conversa_traz_so_o_que_mudou_no_app(self):
+        from test_cursor_host import sessao_host
+        nativa = "9a07dc81-cefd-4e68-81c5-f521f16c8413"
+        sessao_host(nativa, conversa(["feita no app"]), titulo="Nativa do app", origem="host-native")
+        estado = sincronizar.ler_estado()
+
+        def rodada():
+            novas, cont = set(), collections.Counter()
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                sincronizar.rodar_direcoes(args(sessao=self.SESSAO, direcao="ambas"), estado, cont, None, {"cursor"})
+            return cont, novas
+
+        cont, _n = rodada()                                  # o hook do Claude roda --sessao: a nativa vem junto
+        self.assertEqual(cont["u>c criadas"], 1)
+        self.assertIn(nativa, sincronizar.ler_estado()["vistas_cursor_host"])   # gravado
+        cont, _n = rodada()                                  # nada mudou no app: nem abre a sessao
+        self.assertEqual(cont["u>c criadas"] + cont["u>c atualizadas"] + cont["u>c iguais"], 0)
+        sessao_host(nativa, conversa(["feita no app", "e continuada"]), titulo="Nativa do app", origem="host-native")
+        cont, _n = rodada()
+        self.assertEqual(cont["u>c atualizadas"], 1)
+        with mock.patch.object(sincronizar, "host_mudadas_para_claude") as h:      # rodada so do app: nao repete
+            sincronizar.rodar_direcoes(args(cursor=nativa, direcao="ambas"), estado, collections.Counter(), None, {"cursor"})
+        h.assert_not_called()
+
     def test_host_conversa_nativa_vai_ao_claude(self):
         from test_cursor_host import sessao_host
         nativa = "9a07dc81-cefd-4e68-81c5-f521f16c8413"

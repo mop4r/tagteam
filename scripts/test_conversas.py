@@ -265,7 +265,7 @@ class TestEstado(unittest.TestCase):
                                                         "exportadas_grok": {}, "importadas_codex": {},
                                                         "exportadas_codex": {}, "vistas_codex": {},
                                                         "importadas_cursor": {}, "exportadas_cursor": {},
-                                                "importadas_cursor_app": {}})
+                                                "importadas_cursor_app": {}, "vistas_cursor_host": {}})
         finally:
             sincronizar.ESTADO = antigo
 
