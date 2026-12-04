@@ -224,8 +224,11 @@ class _Resposta(io.BytesIO):
 
 class TestAtualizar(unittest.TestCase):
     def setUp(self):
-        self.pasta = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.pasta, True)
+        # pasta-mae so deste teste: a temporaria comum pode ter um "fora.py" de outro programa (falso positivo)
+        raiz = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, raiz, True)
+        self.pasta = os.path.join(raiz, "skill")
+        os.makedirs(self.pasta)
         with open(os.path.join(self.pasta, "SKILL.md"), "w", encoding="utf-8") as f:
             f.write("---\nname: tagteam\ndescription: x\n---\n")
 

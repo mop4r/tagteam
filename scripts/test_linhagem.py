@@ -286,7 +286,8 @@ class TestLinhagemMultiHop(unittest.TestCase):
         self.assertEqual(len(cursor.conversas()), 2)
         self.assertEqual(len(cursor.conversas_app()), 2)
 
-    def test_divergencia_real_faz_fork_com_titulo_de_ramo_sem_perder_nada(self):
+    def test_divergencia_real_junta_na_mesma_conversa_sem_perder_nada(self):
+        """Desde a v0.7.0: uma conversa so; o que andou dos dois lados entra na MESMA sessao."""
         estado = sincronizar.ler_estado()
         self.rodar(sincronizar.para_antigravity, estado)
         agy_id = estado["importadas"]["antigravity-cli"][self.sessao]["cascade"]
@@ -294,15 +295,16 @@ class TestLinhagemMultiHop(unittest.TestCase):
         escrever_claude(self.arq, self.sessao, [("oi claude", "ola do claude"), ("no claude", "resp claude")], titulo="Unica")
         acrescentar_no_antigravity(self.agy_cli, agy_id, self.molde_agy, [("no agy", "resp agy")], minuto_base=5)
         novas = set()
-        self.assertEqual(self.rodar(sincronizar.para_claude_, estado, novas)["a>c criadas"], 1)
-        self.assertEqual(len(novas), 1)
-        fork_id = next(iter(novas))
-        self.assertNotEqual(fork_id, self.sessao)
+        self.assertEqual(self.rodar(sincronizar.para_claude_, estado, novas)["a>c atualizadas"], 1)
+        self.assertEqual(novas, {self.sessao})
+        self.assertEqual(self.sessoes_claude(), [self.sessao])
         orig = claude_jsonl.ler_conversa(self.arq, self.sessao)
-        fork = claude_jsonl.ler_conversa(para_claude.achar_sessao(fork_id), fork_id)
-        self.assertEqual([t.texto for t in orig.turnos], ["oi claude", "ola do claude", "no claude", "resp claude"])
-        self.assertEqual([t.texto for t in fork.turnos], ["oi claude", "ola do claude", "no agy", "resp agy"])
-        self.assertIn("(Antigravity branch)", fork.titulo)
+        self.assertEqual([t.texto for t in orig.turnos],
+                         ["oi claude", "ola do claude", "no claude", "resp claude", "no agy", "resp agy"])
+        self.assertNotIn("branch)", orig.titulo)
+        # rodada seguinte nao acrescenta de novo
+        self.assertEqual(self.rodar(sincronizar.para_claude_, estado, set())["a>c atualizadas"], 0)
+        self.assertEqual(len(claude_jsonl.ler_conversa(self.arq, self.sessao).turnos), 6)
 
     def test_codex_fast_forward_e_substituicao_ao_voltar_do_claude(self):
         estado = sincronizar.ler_estado()
@@ -372,8 +374,8 @@ class TestLinhagemMultiHop(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.raiz, "substituidas", "grok")))
         self.assertEqual(len(os.listdir(os.path.join(self.raiz, "substituidas", "grok"))), 1)
 
-    def test_divergencia_entre_duas_ias_sem_mexer_no_claude(self):
-        """Grok e Antigravity continuam a mesma conversa ao mesmo tempo: a 1a faz fast-forward e a 2a faz fork."""
+    def test_divergencia_entre_duas_ias_junta_as_duas_na_mesma_conversa(self):
+        """Grok e Antigravity continuam a mesma conversa ao mesmo tempo: as duas entram na sessao original."""
         estado = sincronizar.ler_estado()
         self.rodar(sincronizar.para_antigravity, estado)
         self.rodar(sincronizar.para_grok, estado)
@@ -385,15 +387,82 @@ class TestLinhagemMultiHop(unittest.TestCase):
         n1 = set()
         self.assertEqual(self.rodar(sincronizar.grok_para_claude, estado, n1)["g>c atualizadas"], 1)
         self.assertEqual(n1, {self.sessao})
-        # Antigravity chega depois -> ve que self.sessao ja passou de turnos_base -> fork com (Antigravity branch)
+        # Antigravity chega depois -> a sessao ja andou (Grok), mas entra nela mesma, no fim
         n2 = set()
-        self.assertEqual(self.rodar(sincronizar.para_claude_, estado, n2)["a>c criadas"], 1)
-        fork_id = next(iter(n2))
-        self.assertNotEqual(fork_id, self.sessao)
-        self.assertIn("caminho grok", [t.texto for t in claude_jsonl.ler_conversa(self.arq, self.sessao).turnos])
-        fork = claude_jsonl.ler_conversa(para_claude.achar_sessao(fork_id), fork_id)
-        self.assertIn("caminho agy", [t.texto for t in fork.turnos])
-        self.assertIn("(Antigravity branch)", fork.titulo)
+        self.assertEqual(self.rodar(sincronizar.para_claude_, estado, n2)["a>c atualizadas"], 1)
+        self.assertEqual(n2, {self.sessao})
+        self.assertEqual(self.sessoes_claude(), [self.sessao])
+        textos = [t.texto for t in claude_jsonl.ler_conversa(self.arq, self.sessao).turnos]
+        self.assertEqual(textos, ["oi claude", "ola do claude", "caminho grok", "resp grok", "caminho agy", "resp agy"])
+
+    def _nativa_do_grok(self):
+        """Uma conversa nascida no Grok, ja levada ao Claude. Devolve (pasta, sid, sessao no Claude, arquivo)."""
+        os.remove(self.arq)
+        sid = "55555555-5555-4555-8555-555555555555"
+        pasta = os.path.join(self.grok_home, "sessions", "C%3A%5Cw", sid)
+        os.makedirs(pasta)
+        with open(os.path.join(pasta, "summary.json"), "w", encoding="utf-8") as f:
+            json.dump({"info": {"id": sid, "cwd": CWD}, "generated_title": "Placa"}, f)
+        acrescentar_no_grok(pasta, sid, "nativa", "resp nativa", minuto=1)
+        estado = sincronizar.ler_estado()
+        novas = set()
+        self.assertEqual(self.rodar(sincronizar.grok_para_claude, estado, novas)["g>c criadas"], 1)
+        s = next(iter(novas))
+        return estado, pasta, sid, s, para_claude.achar_sessao(s)
+
+    def _mexer_no_grok_sem_turno_novo(self, pasta):
+        """O Grok termina de gravar o turno (linha de controle) depois da leitura: muda tamanho e hora, sem texto."""
+        with open(os.path.join(pasta, "updates.jsonl"), "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"timestamp_us": 1, "params": {"update": {"sessionUpdate": "turn_completed"}}}) + "\n")
+        ts = T0.timestamp() + 3600
+        os.utime(os.path.join(pasta, "updates.jsonl"), (ts, ts))
+
+    def test_grok_sem_turno_novo_nao_cria_outra_conversa_quando_o_claude_andou(self):
+        """Caso real: a copia andou no Claude (Cursor e Antigravity) e o Grok so terminou de gravar."""
+        estado, pasta, _sid, s, arq = self._nativa_do_grok()
+        para_claude.acrescentar_turnos(arq, s, [Turno("usuario", "no cursor", T0), Turno("assistente", "resp cursor", T0)],
+                                       "2.1.0", "cursor")
+        self._mexer_no_grok_sem_turno_novo(pasta)
+        c = self.rodar(sincronizar.grok_para_claude, estado, set())
+        self.assertEqual((c["g>c iguais"], c["g>c atualizadas"], c["g>c criadas"]), (1, 0, 0))
+        self.assertEqual(self.sessoes_claude(), [s])
+        self.assertEqual([t.texto for t in claude_jsonl.ler_conversa(arq, s).turnos],
+                         ["nativa", "resp nativa", "no cursor", "resp cursor"])
+
+    def test_grok_com_turno_novo_entra_no_fim_da_mesma_conversa(self):
+        estado, pasta, sid, s, arq = self._nativa_do_grok()
+        para_claude.acrescentar_turnos(arq, s, [Turno("usuario", "no cursor", T0), Turno("assistente", "resp cursor", T0)],
+                                       "2.1.0", "cursor")
+        acrescentar_no_grok(pasta, sid, "mais grok", "resp grok", minuto=40)
+        novas = set()
+        self.assertEqual(self.rodar(sincronizar.grok_para_claude, estado, novas)["g>c atualizadas"], 1)
+        self.assertEqual(novas, {s})
+        self.assertEqual(self.sessoes_claude(), [s])
+        lida = claude_jsonl.ler_conversa(arq, s)
+        self.assertEqual([t.texto for t in lida.turnos],
+                         ["nativa", "resp nativa", "no cursor", "resp cursor", "mais grok", "resp grok"])
+        self.assertNotIn("branch)", lida.titulo)
+        self.assertEqual(self.rodar(sincronizar.grok_para_claude, estado, set())["g>c iguais"], 1)   # sem repetir
+        self.assertEqual(len(claude_jsonl.ler_conversa(arq, s).turnos), 6)
+
+    def test_continuacao_que_nao_muda_a_contagem_de_turnos_nao_e_sobrescrita(self):
+        """O leitor do Claude junta mensagens seguidas do mesmo papel: contar turnos nao prova que ninguem continuou."""
+        estado, pasta, sid, s, arq = self._nativa_do_grok()
+        para_claude.acrescentar_turnos(arq, s, [Turno("assistente", "anotacao no claude", T0)], "2.1.0", "cursor")
+        acrescentar_no_grok(pasta, sid, "mais grok", "resp grok", minuto=40)
+        self.rodar(sincronizar.grok_para_claude, estado, set())
+        self.assertEqual(self.sessoes_claude(), [s])
+        textos = "\n".join(t.texto for t in claude_jsonl.ler_conversa(arq, s).turnos)
+        self.assertIn("anotacao no claude", textos)
+        self.assertIn("resp grok", textos)
+
+    def test_grok_andou_e_claude_nao_regrava_a_mesma_conversa(self):
+        estado, pasta, sid, s, arq = self._nativa_do_grok()
+        acrescentar_no_grok(pasta, sid, "mais grok", "resp grok", minuto=40)
+        self.assertEqual(self.rodar(sincronizar.grok_para_claude, estado, set())["g>c atualizadas"], 1)
+        self.assertEqual(self.sessoes_claude(), [s])
+        self.assertEqual([t.texto for t in claude_jsonl.ler_conversa(arq, s).turnos],
+                         ["nativa", "resp nativa", "mais grok", "resp grok"])
 
     def test_estado_legado_sem_turnos_claude_faz_fast_forward_e_fork_com_seguranca(self):
         """Copias gravadas antes da v0.5.0 (so com a marca no disco) tambem fazem fast-forward se o Claude nao andou."""

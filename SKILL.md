@@ -42,8 +42,10 @@ Codex (app and CLI, sharing `~/.codex`) when one of them hits its usage limit. T
   and turns made in Codex have UUID ids).
 - Single-lineage fast-forward: continuing a copy in another AI when the Claude session has not moved appends only the
   new turns onto the same Claude session (replacing superseded copies cleanly across all AIs, zero duplicates).
-- Conflict-safe fork: if both sides actually received new turns before syncing (true concurrent divergence), neither is
-  overwritten — a separate session is forked with an explicit `(<AI> branch)` title suffix.
+- One conversation, conflict-safe merge: if both sides received new turns before syncing (true concurrent divergence),
+  nothing is overwritten and nothing is forked: the other AI's new turns are appended to the end of the same Claude
+  session. "Changed since written" is decided by the file mark (size + mtime), never by counting turns (each AI groups
+  messages differently). A source that only finished writing a turn (no new text) does not touch the session.
 - A copy deleted at the destination does not come back (only with `--forcar`). Automated Claude sessions (`claude -p`,
   SDK) are skipped.
 - An AI unchecked in `config.json` is skipped by the sync and its hook does nothing; sessions from an excluded folder

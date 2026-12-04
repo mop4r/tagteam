@@ -19,8 +19,9 @@ Uso:
 Regras (as mesmas nos dois sentidos):
 - conversa que mudou na origem entra de novo no destino (sem duplicar);
 - espelho puro (veio de um lado e ninguem continuou no outro) nao volta;
-- conversa continuada no destino nunca e sobrescrita: se a origem andou tambem, nasce uma versao nova
-  e a continuada fica;
+- conversa continuada no destino nunca e sobrescrita; no Claude, se a origem andou tambem, os turnos novos
+  dela entram no fim da MESMA sessao (uma conversa so, sem "(... branch)": desde a v0.7.0);
+  nas outras IAs a continuada fica e a atualizada entra ao lado;
 - conversa importada que voce apagou no destino nao volta (use --forcar);
 - sessoes automaticas do Claude (claude -p / SDK) ficam de fora.
 Claude -> Antigravity entra no app (o CLI agy lista as conversas do app sozinho); com o app aberto
@@ -385,21 +386,50 @@ def _conversas_antigravity():
                 yield base, cascade
 
 
-def exportar(conv, cascade, total, rec, versao_cc, forcar, ramo=False):
-    """Grava a sessao do Claude. Continuada no Claude -> versao nova (a continuada fica) com marca de ramo."""
-    versao, divergiu = 0, ramo
-    if rec:
-        caminho = para_claude.achar_sessao(rec["sessao"])
-        continuada = caminho is not None and \
-            len(claude_jsonl.ler_conversa(caminho, rec["sessao"]).turnos) > rec["turnos"]
-        versao = rec["versao"] + 1 if continuada else rec["versao"]
-        divergiu = divergiu or continuada
-    if divergiu:
-        conv.titulo = para_claude.titulo_ramo(conv.titulo, "antigravity")
+def _juntar_no_claude(ctx, rec, conv, origem, assin):
+    """Conversa da outra IA que ja tem sessao no Claude (rec): fica UMA conversa, nunca versao nova nem "(... branch)"
+    (desde a v0.7.0).
+
+    None: a sessao do Claude esta exatamente como foi gravada (marca_claude), e o chamador regrava a mesma sessao.
+    Senao ela andou depois (no Claude, em outra IA por fast-forward ou vinda de outro PC), ou o registro e antigo e
+    sem marca: os turnos novos da fonte entram no FIM da mesma sessao, que nunca e sobrescrita. Devolve o rotulo do
+    contador: "iguais" (a fonte nao tem turno novo, so mudou o arquivo), "atualizadas" ou "depois" (o Claude gravava
+    a sessao agora; a rodada seguinte tenta de novo). Contar turnos nao prova que a sessao andou: o leitor do Claude
+    e o da outra IA agrupam as mensagens de jeitos diferentes."""
+    caminho = para_claude.achar_sessao(rec["sessao"])
+    if caminho is None:
+        return None
+    marca = rec.get("marca_claude")
+    if marca is not None and linhagem.marca_arquivo(caminho) == tuple(marca):
+        return None
+    ja = rec.get("turnos", 0)
+    novos = conv.turnos[ja:]
+    # ATALHO: fonte que encolheu depois de juntar (rewind ou compactacao na outra IA) so traz o que passar do ponto
+    # ja levado; trocar quando aparecer um caso real.
+    if not linhagem.tem_conteudo(novos):
+        rec.update(assinatura=assin, turnos=max(ja, len(conv.turnos)))
+        gravar_estado(ctx["estado"])
+        return "iguais"
+    ctx["versao_cc"] = ctx.get("versao_cc") or para_claude.versao_claude()
+    nova = para_claude.acrescentar_turnos(caminho, rec["sessao"], novos, ctx["versao_cc"], origem,
+                                          marca_esperada=linhagem.marca_arquivo(caminho))
+    if nova is None:
+        return "depois"
+    rec.update(assinatura=assin, turnos=len(conv.turnos))   # marca_claude fica a da gravacao: daqui em diante, so junta
+    gravar_estado(ctx["estado"])
+    ctx["novas"].add(rec["sessao"])
+    return "atualizadas"
+
+
+def exportar(conv, cascade, total, rec, versao_cc, forcar):
+    """Grava (ou regrava) a sessao do Claude de uma conversa do Antigravity, sempre no mesmo id (versao do rec).
+    Quem decide entre regravar e juntar no fim e o _juntar_no_claude, antes desta chamada."""
+    versao = rec["versao"] if rec else 0
     sessao = para_claude.id_sessao(cascade, versao)
     cwd = conv.cwd or WORKSPACE
-    para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, versao_cc)
-    return {"sessao": sessao, "versao": versao, "passos": total, "turnos": len(conv.turnos)}
+    destino = para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, versao_cc)
+    return {"sessao": sessao, "versao": versao, "passos": total, "turnos": len(conv.turnos),
+            "marca_claude": list(linhagem.marca_arquivo(destino))}
 
 
 def _aplicar_fast_forward(ctx, alvo_imp, sessao_origem, novos, origem, base_sync, rotulo_prefix):
@@ -432,6 +462,9 @@ def _aplicar_fast_forward(ctx, alvo_imp, sessao_origem, novos, origem, base_sync
             rec_imp.update(base_sync["campos"])
             gravar_estado(estado)
         cont[f"{rotulo_prefix} iguais"] += 1
+        return True, False
+    if status == "depois":                       # o Claude gravava a sessao agora: estado intacto, proxima rodada
+        cont[f"{rotulo_prefix} depois"] += 1
         return True, False
     return False, True
 
@@ -482,9 +515,8 @@ def para_claude_(a, estado, cont, novas):
             if rec and para_claude.achar_sessao(rec["sessao"]) is None and not a.forcar:
                 cont["a>c apagadas_no_claude"] += 1
                 continue
-            divergiu = False
             if not rec:
-                tratado, divergiu = _avancar_de_antigravity(ctx, base, cascade, sit, assin, imp_alvo)
+                tratado, _divergiu = _avancar_de_antigravity(ctx, base, cascade, sit, assin, imp_alvo)
                 if tratado:
                     continue
             conv = para_claude.ler_conversa_antigravity(cascade, base)
@@ -495,8 +527,12 @@ def para_claude_(a, estado, cont, novas):
             if a.seco:
                 print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos, {alvo})")
             else:
+                junta = _juntar_no_claude(ctx, rec, conv, "antigravity", assin) if rec else None
+                if junta is not None:
+                    cont["a>c " + junta] += 1
+                    continue
                 ctx["versao_cc"] = ctx["versao_cc"] or para_claude.versao_claude()
-                res = exportar(conv, cascade, total, rec, ctx["versao_cc"], a.forcar, ramo=divergiu)
+                res = exportar(conv, cascade, total, rec, ctx["versao_cc"], a.forcar)
                 estado["exportadas"][cascade] = dict(res, assinatura=assin)
                 caminho_s = para_claude.achar_sessao(res["sessao"])
                 if caminho_s:
@@ -621,9 +657,8 @@ def grok_para_claude(a, estado, cont, novas):
             if rec and para_claude.achar_sessao(rec["sessao"]) is None and not a.forcar:
                 cont["g>c apagadas_no_claude"] += 1
                 continue
-            divergiu = False
             if not rec:
-                tratado, divergiu = _avancar_de_grok(ctx, pasta, sid, m, assin)
+                tratado, _divergiu = _avancar_de_grok(ctx, pasta, sid, m, assin)
                 if tratado:
                     continue
             conv = grok.ler_sessao(pasta)
@@ -637,22 +672,18 @@ def grok_para_claude(a, estado, cont, novas):
             if a.seco:
                 print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
             else:
-                versao, ramo = 0, divergiu
-                if rec:
-                    caminho = para_claude.achar_sessao(rec["sessao"])
-                    continuada = caminho is not None and \
-                        len(claude_jsonl.ler_conversa(caminho, rec["sessao"]).turnos) > rec["turnos"]
-                    versao = rec["versao"] + 1 if continuada else rec["versao"]
-                    ramo = ramo or continuada
-                if ramo:
-                    conv.titulo = para_claude.titulo_ramo(conv.titulo, "grok")
+                junta = _juntar_no_claude(ctx, rec, conv, "grok", assin) if rec else None
+                if junta is not None:
+                    cont["g>c " + junta] += 1
+                    continue
+                versao = rec["versao"] if rec else 0
                 sessao = para_claude.id_sessao(sid, versao, "grok")
                 cwd = cwd_local(conv.cwd)
                 ctx["versao_cc"] = ctx["versao_cc"] or para_claude.versao_claude()
                 destino = para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, ctx["versao_cc"], "grok")
-                estado["exportadas_grok"][sid] = {"sessao": sessao, "versao": versao, "assinatura": assin,
-                                                  "turnos": len(conv.turnos)}
                 st_s = linhagem.marca_arquivo(destino)
+                estado["exportadas_grok"][sid] = {"sessao": sessao, "versao": versao, "assinatura": assin,
+                                                  "turnos": len(conv.turnos), "marca_claude": list(st_s)}
                 if ID_RE.match(sid):
                     estado["importadas_grok"][sessao] = {
                         "id": sid, "versao": 0, "pasta": pasta, "fonte_tamanho": st_s[0], "fonte_mtime": st_s[1],
@@ -865,15 +896,6 @@ def _devolver_titulo(a, srv, th, sessao):
         srv.chamar("thread/name/set", {"threadId": th["id"], "name": th["name"]})
 
 
-def _versao_no_claude(rec):
-    """Versao da sessao do Claude: a gravada antes, ou a seguinte se ela foi continuada no Claude."""
-    if not rec:
-        return 0
-    caminho = para_claude.achar_sessao(rec["sessao"])
-    continuada = caminho is not None and len(claude_jsonl.ler_conversa(caminho, rec["sessao"]).turnos) > rec["turnos"]
-    return rec["versao"] + 1 if continuada else rec["versao"]
-
-
 def codex_para_claude(a, estado, cont, novas, srv):
     origem = _origens_codex(estado)
     ctx = {"a": a, "estado": estado, "cont": cont, "srv": srv, "versao_cc": None}
@@ -937,6 +959,9 @@ def _avancar_de_codex(ctx, tid, atual, th, assin, sessao_imp, rec_imp):
         rec_imp.update(nativos_sync=total_prontos, assin_sync=assin, atualizado_sync=atual)
         cont["x>c iguais"] += 1
         return True, False, None
+    if status == "depois":                       # o Claude gravava a sessao agora: estado intacto, proxima rodada
+        cont["x>c depois"] += 1
+        return True, False, None
     return False, True, None
 
 
@@ -963,9 +988,8 @@ def _codex_para_claude_uma(ctx, tid, atual, sessao_origem):
     if motivo:
         cont["x>c " + motivo] += 1
         return None
-    divergiu = False
     if not rec and sessao_imp:
-        tratado, divergiu, av = _avancar_de_codex(ctx, tid, atual, th, assin, sessao_imp, rec_imp)
+        tratado, _divergiu, av = _avancar_de_codex(ctx, tid, atual, th, assin, sessao_imp, rec_imp)
         if tratado:
             return av
     conv = codex.conversa_de_thread(th)
@@ -974,19 +998,26 @@ def _codex_para_claude_uma(ctx, tid, atual, sessao_origem):
         cont["x>c vazias"] += 1
         return None
     rotulo = "x>c atualizadas" if rec else "x>c criadas"
-    cont[rotulo] += 1
     if a.seco:
+        cont[rotulo] += 1
         print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
         return None
-    versao = _versao_no_claude(rec)
-    if divergiu or (rec and versao > rec["versao"]):
-        conv.titulo = para_claude.titulo_ramo(conv.titulo, "codex")
+    junta = _juntar_no_claude(dict(ctx, novas=set()), rec, conv, "codex", assin) if rec else None
+    if junta is not None:
+        cont["x>c " + junta] += 1
+        if junta == "depois":
+            return None
+        rec["atualizado"] = atual
+        return rec["sessao"] if junta == "atualizadas" else None
+    cont[rotulo] += 1
+    versao = rec["versao"] if rec else 0
     sessao = para_claude.id_sessao(tid, versao, "codex")
     cwd = cwd_local(conv.cwd)
     ctx["versao_cc"] = ctx["versao_cc"] or para_claude.versao_claude()
     destino = para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, ctx["versao_cc"], "codex")
-    exp[tid] = {"sessao": sessao, "versao": versao, "assinatura": assin, "turnos": len(conv.turnos), "atualizado": atual}
     st_s = linhagem.marca_arquivo(destino)
+    exp[tid] = {"sessao": sessao, "versao": versao, "assinatura": assin, "turnos": len(conv.turnos), "atualizado": atual,
+                "marca_claude": list(st_s)}
     estado["importadas_codex"][sessao] = {
         "id": tid, "versao": 0, "fonte_tamanho": st_s[0], "fonte_mtime": st_s[1],
         "turnos_claude": len(conv.turnos), "nativos_sync": codex.turnos_nativos(th),
@@ -1315,7 +1346,7 @@ def _sessao_para_app(a, estado, cont, c, ctx, caminho, sessao):
 
 
 # ---------------------------------------------------------------- Cursor -> Claude
-def _cursor_exportar(ctx, aid, assin, ler, ramo=False, extra_imp=None):
+def _cursor_exportar(ctx, aid, assin, ler, extra_imp=None):
     """Grava no Claude uma conversa do Cursor (do CLI ou do app); ler() devolve a Conversa so se precisar."""
     a, estado, cont, novas = ctx["a"], ctx["estado"], ctx["cont"], ctx["novas"]
     exp = estado["exportadas_cursor"]
@@ -1331,20 +1362,24 @@ def _cursor_exportar(ctx, aid, assin, ler, ramo=False, extra_imp=None):
         cont["u>c vazias"] += 1
         return
     rotulo = "u>c atualizadas" if rec else "u>c criadas"
-    cont[rotulo] += 1
     if a.seco:
+        cont[rotulo] += 1
         print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
         return
-    versao = _versao_no_claude(rec)
-    if ramo or (rec and versao > rec["versao"]):
-        conv.titulo = para_claude.titulo_ramo(conv.titulo, "cursor")
+    junta = _juntar_no_claude(ctx, rec, conv, "cursor", assin) if rec else None
+    if junta is not None:
+        cont["u>c " + junta] += 1
+        return
+    cont[rotulo] += 1
+    versao = rec["versao"] if rec else 0
     sessao = para_claude.id_sessao(aid, versao, "cursor")
     cwd = cwd_local(conv.cwd)
     ctx["versao_cc"] = ctx.get("versao_cc") or para_claude.versao_claude()
     destino = para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, ctx["versao_cc"], "cursor")
     de = ctx.get("de", "cli")
-    exp[aid] = {"sessao": sessao, "versao": versao, "assinatura": assin, "turnos": len(conv.turnos), "de": de}
     st_s = linhagem.marca_arquivo(destino)
+    exp[aid] = {"sessao": sessao, "versao": versao, "assinatura": assin, "turnos": len(conv.turnos), "de": de,
+                "marca_claude": list(st_s)}
     if de == "cli" and extra_imp and ID_RE.match(aid):
         estado["importadas_cursor"][sessao] = {
             "id": aid, "versao": 0, "pasta": extra_imp["pasta"], "fonte_tamanho": st_s[0], "fonte_mtime": st_s[1],
@@ -1414,13 +1449,12 @@ def cursor_para_claude(a, estado, cont, novas):
             if not estado["exportadas_cursor"].get(aid) and rec_imp and rec_imp.get("assin_sync") == assin and not a.forcar:
                 cont["u>c iguais"] += 1
                 continue
-            divergiu = False
             if not estado["exportadas_cursor"].get(aid):
-                tratado, divergiu = _avancar_de_cursor_cli(ctx, pasta, aid, m, assin)
+                tratado, _divergiu = _avancar_de_cursor_cli(ctx, pasta, aid, m, assin)
                 if tratado:
                     continue
             _cursor_exportar(ctx, aid, assin, lambda p=pasta: cursor.ler_conversa(p),
-                             ramo=divergiu, extra_imp={"pasta": pasta})
+                             extra_imp={"pasta": pasta})
         except (OSError, ValueError, KeyError, sqlite3.Error) as e:
             cont["erro"] += 1
             print(f"erro na conversa {aid} (cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)
@@ -1444,13 +1478,12 @@ def cursor_para_claude(a, estado, cont, novas):
             if not estado["exportadas_cursor"].get(cid) and rec_imp and rec_imp.get("assin_sync") == assin and not a.forcar:
                 cont["u>c iguais"] += 1
                 continue
-            divergiu = False
             if not estado["exportadas_cursor"].get(cid):
-                tratado, divergiu = _avancar_de_cursor_app(ctx, cid, dados, assin)
+                tratado, _divergiu = _avancar_de_cursor_app(ctx, cid, dados, assin)
                 if tratado:
                     continue
             _cursor_exportar(dict(ctx, de="app"), cid, assin, lambda c=conv: c,
-                             ramo=divergiu, extra_imp={"mensagens": cursor.contar_cabecalhos_app(cid)})
+                             extra_imp={"mensagens": cursor.contar_cabecalhos_app(cid)})
         except (OSError, ValueError, KeyError, sqlite3.Error) as e:
             cont["erro"] += 1
             print(f"erro na conversa {cid} (app do cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)
@@ -1498,13 +1531,12 @@ def _host_para_claude(ctx, copias, so=None):
             if not estado["exportadas_cursor"].get(sid) and rec_imp and rec_imp.get("assin_sync") == assin and not a.forcar:
                 cont["u>c iguais"] += 1
                 continue
-            divergiu = False
             if not estado["exportadas_cursor"].get(sid):
-                tratado, divergiu = _avancar_de_cursor_host(ctx, sid, assin, perguntas, conv)
+                tratado, _divergiu = _avancar_de_cursor_host(ctx, sid, assin, perguntas, conv)
                 if tratado:
                     continue
             _cursor_exportar(dict(ctx, de="app"), sid, assin, lambda c=conv: c,
-                             ramo=divergiu, extra_imp={"mensagens": 0, "perguntas": perguntas})
+                             extra_imp={"mensagens": 0, "perguntas": perguntas})
         except (OSError, ValueError, KeyError, sqlite3.Error) as e:
             cont["erro"] += 1
             print(f"erro na conversa {sid} (app do cursor -> claude): {type(e).__name__}: {e}", file=sys.stderr)

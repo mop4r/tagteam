@@ -42,7 +42,7 @@ def achar_importada(mapa, chave_id, valor_id):
     return None, None
 
 
-def _tem_conteudo(turnos):
+def tem_conteudo(turnos):
     return any(getattr(t, "texto", "").strip() for t in turnos)
 
 
@@ -51,24 +51,21 @@ def tentar_avancar_claude(sessao_origem, turnos_base, marca_base, novos_turnos, 
 
     Devolve:
     - ("sem_novos", None) se nao ha turno novo com texto;
-    - ("divergiu", None) se a sessao sumiu, recebeu turnos proprios ou mudou durante a escrita;
+    - ("divergiu", None) se a sessao do Claude sumiu (apagada): a copia vira conversa propria;
+    - ("depois", None) se o Claude gravava a sessao nesse instante: nada muda, tenta na proxima rodada;
     - ("avancou", (novo_tamanho, novo_mtime, total_turnos)) se os turnos foram anexados com sucesso.
+    Sessao que tambem andou no Claude NAO diverge: os turnos da outra IA entram no fim dela (desde a
+    v0.7.0: uma conversa so, nunca "(... branch)"). turnos_base e marca_base ficam na assinatura por compatibilidade.
     """
-    if not _tem_conteudo(novos_turnos):
+    if not tem_conteudo(novos_turnos):
         return "sem_novos", None
     caminho = caminho or para_claude.achar_sessao(sessao_origem)
     if caminho is None or not os.path.isfile(caminho):
         return "divergiu", None
-    marca_atual = marca_arquivo(caminho)
-    conv_s0 = claude_jsonl.ler_conversa(caminho, sessao_origem)
-    mesma_marca = marca_base is not None and marca_atual == tuple(marca_base)
-    if not mesma_marca:
-        if turnos_base is None or len(conv_s0.turnos) > turnos_base:
-            return "divergiu", None
     nova_marca = para_claude.acrescentar_turnos(caminho, sessao_origem, novos_turnos, versao_cc, origem,
-                                                marca_esperada=marca_atual)
+                                                marca_esperada=marca_arquivo(caminho))
     if nova_marca is None:
-        return "divergiu", None
+        return "depois", None
     total = len(claude_jsonl.ler_conversa(caminho, sessao_origem).turnos)
     return "avancou", (nova_marca[0], nova_marca[1], total)
 
