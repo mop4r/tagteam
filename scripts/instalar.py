@@ -1052,77 +1052,84 @@ VERSAO_CODEX_IDADE_S = 600                  # mais nova que isto pode ser a vers
 APAGAR_PREFIXO = ".apagar-"                 # versao ja renomeada por nos e apagada pela metade numa rodada anterior
 
 
+def _releases_do_codex():
+    """(pasta releases, nome da versao atual, entradas) do Codex standalone, ou None quando nao e seguro mexer: sem
+    juncao current valida dentro de releases, ou com o instalador trabalhando (.staging.*)."""
+    import codex
+    raiz = os.path.join(codex.base(), "packages", "standalone")
+    rel, current = os.path.join(raiz, "releases"), os.path.join(raiz, "current")
+    if not (_e_juncao(current) or os.path.islink(current)):
+        return None
+    try:
+        alvo = os.path.realpath(current)
+        entradas = list(os.scandir(rel))
+    except OSError:
+        return None
+    if (not os.path.isdir(alvo)
+            or os.path.normcase(os.path.dirname(alvo)) != os.path.normcase(os.path.realpath(rel))
+            or any(e.name.startswith(".staging.") for e in entradas)):
+        return None
+    return rel, os.path.normcase(os.path.basename(alvo)), entradas
+
+
+def _e_juncao(caminho):
+    return getattr(os.path, "isjunction", lambda _c: False)(caminho)
+
+
+def _tipo_de_release(e, atual, agora):
+    """'sobra' (ja renomeada por nos), 'velha' (apagar) ou None (fica: atual, recente, link ou nome desconhecido)."""
+    try:
+        if not e.is_dir(follow_symlinks=False) or e.is_symlink() or _e_juncao(e.path):
+            return None
+        if e.name.startswith(APAGAR_PREFIXO):
+            return "sobra"
+        if (os.path.normcase(e.name) == atual or not VERSAO_CODEX_RE.match(e.name)
+                or agora - e.stat(follow_symlinks=False).st_mtime < VERSAO_CODEX_IDADE_S):
+            return None
+    except OSError:
+        return None
+    return "velha"
+
+
 def limpar_versoes_codex(seco, mudou, agora):
     """Deixa em ~/.codex/packages/standalone/releases so a versao que a juncao current aponta: o instalador standalone
     guarda todas (~400 MB cada) e nunca apaga. Sem current valido, ou com o instalador trabalhando (.staging.*), nao mexe.
     Cada versao e renomeada antes de apagar: com o Codex velho aberto o Windows recusa e ela fica inteira para depois."""
     import shutil
-    import codex
-    raiz = os.path.join(codex.base(), "packages", "standalone")
-    rel, current = os.path.join(raiz, "releases"), os.path.join(raiz, "current")
-    isjunction = getattr(os.path, "isjunction", lambda _c: False)
-    if not (isjunction(current) or os.path.islink(current)):
+    achado = _releases_do_codex()
+    if not achado:
         return
-    try:
-        alvo = os.path.realpath(current)
-        entradas = list(os.scandir(rel))
-    except OSError:
-        return
-    if (not os.path.isdir(alvo)
-            or os.path.normcase(os.path.dirname(alvo)) != os.path.normcase(os.path.realpath(rel))
-            or any(e.name.startswith(".staging.") for e in entradas)):
-        return
-    atual = os.path.normcase(os.path.basename(alvo))
+    rel, atual, entradas = achado
     for e in entradas:
-        try:
-            if not e.is_dir(follow_symlinks=False) or e.is_symlink() or isjunction(e.path):
-                continue
-            if e.name.startswith(APAGAR_PREFIXO):
-                if not seco:
-                    shutil.rmtree(e.path, ignore_errors=True)
-                continue
-            if (os.path.normcase(e.name) == atual or not VERSAO_CODEX_RE.match(e.name)
-                    or agora - e.stat(follow_symlinks=False).st_mtime < VERSAO_CODEX_IDADE_S):
-                continue
-        except OSError:
+        tipo = _tipo_de_release(e, atual, agora)
+        if tipo is None or (tipo == "sobra" and seco):
             continue
-        if seco:
+        if tipo == "sobra":
+            shutil.rmtree(e.path, ignore_errors=True)
+        elif seco:
             mudou.append(f"apagaria versao antiga do Codex: {e.name}")
-            continue
-        lixo = os.path.join(rel, APAGAR_PREFIXO + e.name)
-        try:
-            os.rename(e.path, lixo)
-        except OSError:
-            mudou.append(f"versao antiga do Codex em uso, fica para depois: {e.name}")
-            continue
-        shutil.rmtree(lixo, ignore_errors=True)
-        mudou.append(f"versao antiga do Codex apagada: {e.name}")
+        else:
+            lixo = os.path.join(rel, APAGAR_PREFIXO + e.name)
+            try:
+                os.rename(e.path, lixo)
+            except OSError:
+                mudou.append(f"versao antiga do Codex em uso, fica para depois: {e.name}")
+                continue
+            shutil.rmtree(lixo, ignore_errors=True)
+            mudou.append(f"versao antiga do Codex apagada: {e.name}")
 
 
-def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
-    """Roda o "update" oficial de cada CLI marcado, no maximo uma vez por dia, com prazo e sem janela. Uma trava evita
-    duas sessoes atualizando juntas; CLI que falhou (em uso, rede, provedor) tenta de novo, so ele, depois de 1 h. Falha
-    de atualizacao nao e falha da instalacao: vai, com o fim da saida do comando, para o carimbo (o monitor mostra) e
-    para o que mudou (o log). Em toda rodada
-    (nao so no dia da atualizacao) apaga a sobra que o npm deixou na atualizacao anterior do Codex."""
-    import subprocess
-    import time
-    agora = time.time() if agora is None else agora
-    if not CFG.get("atualizar_clis"):
-        return
-    if cfgmod.ligada(CFG, "codex"):
-        limpar_sobras_npm(seco, mudou, agora, _codex_exe())
-        limpar_versoes_codex(seco, mudou, agora)
+def _comandos_da_vez(agora):
+    """Todos os CLIs uma vez por dia; entre uma rodada e outra, so os que falharam ha mais de 1 h."""
     comandos = comandos_de_atualizacao()
-    if not hora_de_atualizar(agora):
-        # so o CLI que falhou na ultima rodada, depois de 1 h (antes, uma falha deixava o CLI velho ate o dia seguinte)
-        repetir = falhas_a_repetir(agora)
-        comandos = {ia: cmd for ia, cmd in comandos.items() if ia in repetir}
-    if not comandos:
-        return
-    if seco:
-        mudou.append("atualizaria: " + ", ".join(sorted(comandos)))
-        return
+    if hora_de_atualizar(agora):
+        return comandos
+    repetir = falhas_a_repetir(agora)
+    return {ia: cmd for ia, cmd in comandos.items() if ia in repetir}
+
+
+def _pegar_trava_atualizar(agora):
+    """Cria a trava da atualizacao (apagando a de uma rodada que morreu ha mais de 1 h); None se outra sessao a tem."""
     os.makedirs(cfgmod.pasta_estado(), exist_ok=True)
     trava = _carimbo_atualizar() + ".trava"
     try:
@@ -1131,28 +1138,60 @@ def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
                 os.remove(trava)
         os.close(os.open(trava, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
-        return                                      # outra sessao esta atualizando agora
-    def rodar_de_verdade(cmd):
-        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_ATUALIZAR_S,
-                           check=False, creationflags=SEM_JANELA_PS)
-        return r.returncode, ("" if r.returncode == 0 else _motivo(r.stdout, r.stderr))
+        return None
+    return trava
 
-    rodar = rodar or rodar_de_verdade
+
+def _rodar_update(cmd):
+    import subprocess
+    r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_ATUALIZAR_S,
+                       check=False, creationflags=SEM_JANELA_PS)
+    return r.returncode, ("" if r.returncode == 0 else _motivo(r.stdout, r.stderr))
+
+
+def _atualizar_cada(comandos, rodar, mudou):
+    """Roda o update de cada CLI; um falhar nao impede o outro. Devolve (falhas, motivos)."""
+    import subprocess
     falhas, motivos = [], {}
+    for ia, cmd in sorted(comandos.items()):
+        try:
+            res = rodar(cmd)
+            codigo, motivo = res if isinstance(res, tuple) else (res, "")
+        except (OSError, subprocess.SubprocessError) as e:
+            codigo, motivo = type(e).__name__, ""
+        if codigo == 0:
+            mudou.append(f"{ia}: atualizado ou em dia")
+            continue
+        falhas.append(ia)
+        motivos[ia] = str(motivo)[:MOTIVO_MAX]
+        mudou.append(f"{ia}: nao atualizou ({codigo}); tenta de novo em 1 h" + (f": {motivos[ia]}" if motivos[ia] else ""))
+    return falhas, motivos
+
+
+def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
+    """Roda o "update" oficial de cada CLI marcado, no maximo uma vez por dia, com prazo e sem janela. Uma trava evita
+    duas sessoes atualizando juntas; CLI que falhou (em uso, rede, provedor) tenta de novo, so ele, depois de 1 h. Falha
+    de atualizacao nao e falha da instalacao: vai, com o fim da saida do comando, para o carimbo (o monitor mostra) e
+    para o que mudou (o log). Em toda rodada (nao so no dia da atualizacao) apaga a sobra que o npm deixou na
+    atualizacao anterior do Codex e as versoes antigas do Codex standalone."""
+    import time
+    agora = time.time() if agora is None else agora
+    if not CFG.get("atualizar_clis"):
+        return
+    if cfgmod.ligada(CFG, "codex"):
+        limpar_sobras_npm(seco, mudou, agora, _codex_exe())
+        limpar_versoes_codex(seco, mudou, agora)
+    comandos = _comandos_da_vez(agora)
+    if not comandos:
+        return
+    if seco:
+        mudou.append("atualizaria: " + ", ".join(sorted(comandos)))
+        return
+    trava = _pegar_trava_atualizar(agora)
+    if not trava:
+        return                                      # outra sessao esta atualizando agora
     try:
-        for ia, cmd in sorted(comandos.items()):
-            try:
-                res = rodar(cmd)
-                codigo, motivo = res if isinstance(res, tuple) else (res, "")
-            except (OSError, subprocess.SubprocessError) as e:
-                codigo, motivo = type(e).__name__, ""
-            if codigo == 0:
-                mudou.append(f"{ia}: atualizado ou em dia")
-            else:
-                falhas.append(ia)
-                motivos[ia] = str(motivo)[:MOTIVO_MAX]
-                mudou.append(f"{ia}: nao atualizou ({codigo}); tenta de novo em 1 h"
-                             + (f": {motivos[ia]}" if motivos[ia] else ""))
+        falhas, motivos = _atualizar_cada(comandos, rodar or _rodar_update, mudou)
         with open(_carimbo_atualizar(), "w", encoding="utf-8") as f:
             json.dump({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "falhas": falhas, "motivos": motivos}, f)
     finally:

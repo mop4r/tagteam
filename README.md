@@ -78,7 +78,8 @@ It downloads the latest release (checked against the SHA-256 GitHub publishes fo
 2. **Pick the options.** Default folder, the same Claude environment (CLAUDE.md, skills, plugins, MCP) in each AI, Start
    Menu shortcuts (as admin and without approval prompts only if you say so), the usage status line, the automatic
    handoff and its %, folders whose conversations must never leave Claude, and **keeping the `agy`, Grok, Codex and
-   Grok Build (`cursor-agent`) CLIs up to date by themselves** (their own `update` command, once a day, in the background).
+   Grok Build (`cursor-agent`) CLIs up to date by themselves** (their own `update` command, once a day, in the background; a CLI whose update failed is retried after an hour, the
+   reason goes to the log, and only the current Codex standalone release is kept).
 3. **Watch it install.** Each step with a ✓ or the reason it failed; then open each CLI once to sign in.
 
 <p align="center"><img src="assets/screens/assistente-en.png" alt="TagTeam setup: choose which AIs to sync with Claude Code" width="88%"></p>
