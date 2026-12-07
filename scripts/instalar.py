@@ -944,6 +944,9 @@ def passo_atalhos_cursor(seco, mudou):
 INTERVALO_ATUALIZAR_S = 20 * 3600       # "uma vez por dia" sem empurrar a hora para frente a cada dia
 TIMEOUT_ATUALIZAR_S = 300               # por CLI: download e troca do executavel
 TRAVA_ATUALIZAR_VELHA_S = 3600          # trava de uma rodada que morreu no meio
+REPETIR_FALHA_S = 3600                  # CLI que falhou tenta de novo depois disto, sem esperar o dia seguinte
+MOTIVO_MAX = 300                        # fim da saida do update que falhou, guardado no log e no carimbo
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def comandos_de_atualizacao():
@@ -973,6 +976,36 @@ def hora_de_atualizar(agora):
         return agora - os.path.getmtime(_carimbo_atualizar()) >= INTERVALO_ATUALIZAR_S
     except OSError:
         return True
+
+
+def falhas_a_repetir(agora):
+    """IAs que falharam na ultima rodada, se ela foi ha mais de REPETIR_FALHA_S; senao []."""
+    carimbo = _carimbo_atualizar()
+    try:
+        if agora - os.path.getmtime(carimbo) < REPETIR_FALHA_S:
+            return []
+        with open(carimbo, encoding="utf-8") as f:
+            falhas = json.load(f).get("falhas")
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [ia for ia in falhas if isinstance(ia, str)] if isinstance(falhas, list) else []
+
+
+_RUIDO_PS_RE = re.compile(r"^(\+|~|At line:|No linha:|CategoryInfo|FullyQualifiedErrorId)")
+
+
+def _linhas(bruto):
+    texto = _ANSI_RE.sub("", (bruto or b"")[:20000].decode("utf-8", "replace"))
+    return [" ".join(ln.split()) for ln in texto.splitlines() if ln.strip()]
+
+
+def _motivo(stdout, stderr):
+    """Motivo da falha do update numa linha so, sem cor, com no maximo MOTIVO_MAX caracteres: o comeco do stderr (o erro
+    do PowerShell vem antes do ruido "+ CategoryInfo..."), ou, sem stderr, o fim do stdout."""
+    erro = [ln for ln in _linhas(stderr) if not _RUIDO_PS_RE.match(ln)]
+    if erro:
+        return " | ".join(erro)[:MOTIVO_MAX]
+    return " | ".join(_linhas(stdout))[-MOTIVO_MAX:]
 
 
 SOBRA_NPM_RE = re.compile(r"^\.codex-[A-Za-z0-9]{4,32}$")   # pasta antiga que o npm renomeia e nao consegue apagar
@@ -1016,8 +1049,9 @@ def limpar_sobras_npm(seco, mudou, agora, codex_exe):
 
 def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
     """Roda o "update" oficial de cada CLI marcado, no maximo uma vez por dia, com prazo e sem janela. Uma trava evita
-    duas sessoes atualizando juntas; CLI em uso que nao deixa trocar o executavel tenta de novo no dia seguinte. Falha
-    de atualizacao nao e falha da instalacao: vai para o carimbo (o monitor mostra) e para o que mudou. Em toda rodada
+    duas sessoes atualizando juntas; CLI que falhou (em uso, rede, provedor) tenta de novo, so ele, depois de 1 h. Falha
+    de atualizacao nao e falha da instalacao: vai, com o fim da saida do comando, para o carimbo (o monitor mostra) e
+    para o que mudou (o log). Em toda rodada
     (nao so no dia da atualizacao) apaga a sobra que o npm deixou na atualizacao anterior do Codex."""
     import subprocess
     import time
@@ -1026,9 +1060,11 @@ def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
         return
     if cfgmod.ligada(CFG, "codex"):
         limpar_sobras_npm(seco, mudou, agora, _codex_exe())
-    if not hora_de_atualizar(agora):
-        return
     comandos = comandos_de_atualizacao()
+    if not hora_de_atualizar(agora):
+        # so o CLI que falhou na ultima rodada, depois de 1 h (antes, uma falha deixava o CLI velho ate o dia seguinte)
+        repetir = falhas_a_repetir(agora)
+        comandos = {ia: cmd for ia, cmd in comandos.items() if ia in repetir}
     if not comandos:
         return
     if seco:
@@ -1043,22 +1079,29 @@ def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
         os.close(os.open(trava, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except FileExistsError:
         return                                      # outra sessao esta atualizando agora
-    rodar = rodar or (lambda cmd: subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_ATUALIZAR_S,
-                                                 check=False, creationflags=SEM_JANELA_PS).returncode)
-    falhas = []
+    def rodar_de_verdade(cmd):
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_ATUALIZAR_S,
+                           check=False, creationflags=SEM_JANELA_PS)
+        return r.returncode, ("" if r.returncode == 0 else _motivo(r.stdout, r.stderr))
+
+    rodar = rodar or rodar_de_verdade
+    falhas, motivos = [], {}
     try:
         for ia, cmd in sorted(comandos.items()):
             try:
-                codigo = rodar(cmd)
+                res = rodar(cmd)
+                codigo, motivo = res if isinstance(res, tuple) else (res, "")
             except (OSError, subprocess.SubprocessError) as e:
-                codigo = type(e).__name__
+                codigo, motivo = type(e).__name__, ""
             if codigo == 0:
                 mudou.append(f"{ia}: atualizado ou em dia")
             else:
                 falhas.append(ia)
-                mudou.append(f"{ia}: nao atualizou ({codigo}); tenta de novo amanha")
+                motivos[ia] = str(motivo)[:MOTIVO_MAX]
+                mudou.append(f"{ia}: nao atualizou ({codigo}); tenta de novo em 1 h"
+                             + (f": {motivos[ia]}" if motivos[ia] else ""))
         with open(_carimbo_atualizar(), "w", encoding="utf-8") as f:
-            json.dump({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "falhas": falhas}, f)
+            json.dump({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "falhas": falhas, "motivos": motivos}, f)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.remove(trava)

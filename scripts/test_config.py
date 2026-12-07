@@ -349,13 +349,56 @@ class TestAtualizarClis(ComEstado):
         import saude
         mudou = []
         instalar.passo_atualizar_clis(False, mudou, agora=1000.0, rodar=self.rodar({"grok": 1}))   # nao levanta
-        self.assertIn("grok: nao atualizou (1); tenta de novo amanha", mudou)
+        self.assertIn("grok: nao atualizou (1); tenta de novo em 1 h", mudou)
         self.assertEqual(sorted(self.rodados), ["codex", "grok"])            # um falhar nao impede o outro
         self.assertFalse(os.path.exists(instalar._carimbo_atualizar() + ".trava"))
         self.assertEqual(saude.falhas_de_atualizacao(), ["grok"])
         os.utime(instalar._carimbo_atualizar(), (1000.0, 1000.0))             # o carimbo no relogio do teste
         instalar.passo_atualizar_clis(False, [], agora=1000.0 + instalar.INTERVALO_ATUALIZAR_S, rodar=self.rodar())
         self.assertEqual(saude.falhas_de_atualizacao(), [])                    # deu certo depois: o aviso some
+
+    def test_falha_guarda_o_motivo_no_log_e_no_carimbo(self):
+        # o motivo da falha se perdia: o "codex update" saiu com 1 tres dias seguidos e ninguem sabia por que
+        erro = ("\x1b[31mCould not fetch GitHub release metadata for Codex latest.\x1b[0m\r\n"
+                "No linha:1 caractere:5\r\n+ irm x | iex\r\n    + CategoryInfo : NotSpecified\r\n" + "x" * 900).encode()
+        motivo = instalar._motivo(b"==> Updating Codex CLI\r\n", erro)
+        mudou = []
+        instalar.passo_atualizar_clis(False, mudou, agora=1000.0,
+                                      rodar=lambda cmd: (1, motivo) if cmd[0] == "codex" else (0, ""))
+        linha = [m for m in mudou if m.startswith("codex:")][0]
+        self.assertIn("Could not fetch GitHub release metadata", linha)
+        self.assertNotIn("\x1b", linha)
+        self.assertLessEqual(len(linha), 400)
+        with open(instalar._carimbo_atualizar(), encoding="utf-8") as f:
+            dado = json.load(f)
+        self.assertEqual(dado["falhas"], ["codex"])
+        self.assertIn("Could not fetch", dado["motivos"]["codex"])
+
+    def test_motivo_vem_do_fim_da_saida(self):
+        self.assertEqual(instalar._motivo(b"", b""), "")
+        self.assertEqual(instalar._motivo(b"linha 1\nlinha 2\n", b""), "linha 1 | linha 2")
+        self.assertEqual(instalar._motivo(b"saida", "erro \xe7".encode("utf-8")), "erro \xe7")   # stderr primeiro
+        self.assertEqual(instalar._motivo(b"inicio\n" + b"a" * 5000 + b"\nfim", b"")[-3:], "fim")  # stdout: o fim
+        self.assertLessEqual(len(instalar._motivo(b"a" * 5000, b"")), instalar.MOTIVO_MAX)
+        self.assertEqual(instalar._motivo(b"", b"So ruido?\n+ CategoryInfo\n"), "So ruido?")      # stderr: o comeco
+        self.assertEqual(instalar._motivo(b"saida", b"+ ~~~\n"), "saida")                         # so ruido: o stdout
+
+    def test_cli_que_falhou_tenta_de_novo_em_uma_hora_so_ele(self):
+        instalar.passo_atualizar_clis(False, [], agora=1000.0, rodar=self.rodar({"codex": 1}))
+        os.utime(instalar._carimbo_atualizar(), (1000.0, 1000.0))
+        self.rodados.clear()
+        instalar.passo_atualizar_clis(False, [], agora=1000.0 + 600, rodar=self.rodar())            # 10 min: ainda nao
+        self.assertEqual(self.rodados, [])
+        mudou = []
+        instalar.passo_atualizar_clis(False, mudou, agora=1000.0 + instalar.REPETIR_FALHA_S, rodar=self.rodar())
+        self.assertEqual(self.rodados, ["codex"])                                                  # o grok ja estava em dia
+        self.assertEqual(mudou, ["codex: atualizado ou em dia"])
+        import saude
+        self.assertEqual(saude.falhas_de_atualizacao(), [])
+        os.utime(instalar._carimbo_atualizar(), (1000.0 + instalar.REPETIR_FALHA_S,) * 2)
+        self.rodados.clear()
+        instalar.passo_atualizar_clis(False, [], agora=1000.0 + 2 * instalar.REPETIR_FALHA_S, rodar=self.rodar())
+        self.assertEqual(self.rodados, [])                                                         # sem falha: so no outro dia
 
     def test_outra_sessao_atualizando_nao_roda_de_novo(self):
         open(instalar._carimbo_atualizar() + ".trava", "w").close()
