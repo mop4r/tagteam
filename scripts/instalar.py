@@ -1047,6 +1047,58 @@ def limpar_sobras_npm(seco, mudou, agora, codex_exe):
         mudou.append(f"sobra do npm {'apagada' if not os.path.exists(e.path) else 'em uso, fica para depois'}: {e.name}")
 
 
+VERSAO_CODEX_RE = re.compile(r"^\d+\.\d+\.\d+[0-9A-Za-z._-]*$")   # releases/<versao>-<alvo> do instalador standalone
+VERSAO_CODEX_IDADE_S = 600                  # mais nova que isto pode ser a versao recem-movida, antes de trocar o current
+APAGAR_PREFIXO = ".apagar-"                 # versao ja renomeada por nos e apagada pela metade numa rodada anterior
+
+
+def limpar_versoes_codex(seco, mudou, agora):
+    """Deixa em ~/.codex/packages/standalone/releases so a versao que a juncao current aponta: o instalador standalone
+    guarda todas (~400 MB cada) e nunca apaga. Sem current valido, ou com o instalador trabalhando (.staging.*), nao mexe.
+    Cada versao e renomeada antes de apagar: com o Codex velho aberto o Windows recusa e ela fica inteira para depois."""
+    import shutil
+    import codex
+    raiz = os.path.join(codex.base(), "packages", "standalone")
+    rel, current = os.path.join(raiz, "releases"), os.path.join(raiz, "current")
+    isjunction = getattr(os.path, "isjunction", lambda _c: False)
+    if not (isjunction(current) or os.path.islink(current)):
+        return
+    try:
+        alvo = os.path.realpath(current)
+        entradas = list(os.scandir(rel))
+    except OSError:
+        return
+    if (not os.path.isdir(alvo)
+            or os.path.normcase(os.path.dirname(alvo)) != os.path.normcase(os.path.realpath(rel))
+            or any(e.name.startswith(".staging.") for e in entradas)):
+        return
+    atual = os.path.normcase(os.path.basename(alvo))
+    for e in entradas:
+        try:
+            if not e.is_dir(follow_symlinks=False) or e.is_symlink() or isjunction(e.path):
+                continue
+            if e.name.startswith(APAGAR_PREFIXO):
+                if not seco:
+                    shutil.rmtree(e.path, ignore_errors=True)
+                continue
+            if (os.path.normcase(e.name) == atual or not VERSAO_CODEX_RE.match(e.name)
+                    or agora - e.stat(follow_symlinks=False).st_mtime < VERSAO_CODEX_IDADE_S):
+                continue
+        except OSError:
+            continue
+        if seco:
+            mudou.append(f"apagaria versao antiga do Codex: {e.name}")
+            continue
+        lixo = os.path.join(rel, APAGAR_PREFIXO + e.name)
+        try:
+            os.rename(e.path, lixo)
+        except OSError:
+            mudou.append(f"versao antiga do Codex em uso, fica para depois: {e.name}")
+            continue
+        shutil.rmtree(lixo, ignore_errors=True)
+        mudou.append(f"versao antiga do Codex apagada: {e.name}")
+
+
 def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
     """Roda o "update" oficial de cada CLI marcado, no maximo uma vez por dia, com prazo e sem janela. Uma trava evita
     duas sessoes atualizando juntas; CLI que falhou (em uso, rede, provedor) tenta de novo, so ele, depois de 1 h. Falha
@@ -1060,6 +1112,7 @@ def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
         return
     if cfgmod.ligada(CFG, "codex"):
         limpar_sobras_npm(seco, mudou, agora, _codex_exe())
+        limpar_versoes_codex(seco, mudou, agora)
     comandos = comandos_de_atualizacao()
     if not hora_de_atualizar(agora):
         # so o CLI que falhou na ultima rodada, depois de 1 h (antes, uma falha deixava o CLI velho ate o dia seguinte)

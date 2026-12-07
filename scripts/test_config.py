@@ -21,6 +21,8 @@ class ComEstado(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.pasta, True)
         env = {k: v for k, v in os.environ.items() if k not in ("TAGTEAM_WORKSPACE", config.ENV_LIMIAR)}
         env["TAGTEAM_STATE_DIR"] = self.pasta
+        # nunca o ~/.codex de quem roda os testes: um teste com o relogio real apagou as versoes do Codex de verdade
+        env["CODEX_HOME"] = os.path.join(self.pasta, "codex-home")
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()
         self.addCleanup(p.stop)
@@ -400,6 +402,13 @@ class TestAtualizarClis(ComEstado):
         instalar.passo_atualizar_clis(False, [], agora=1000.0 + 2 * instalar.REPETIR_FALHA_S, rodar=self.rodar())
         self.assertEqual(self.rodados, [])                                                         # sem falha: so no outro dia
 
+    def test_nunca_mexe_no_codex_de_quem_roda_os_testes(self):
+        import codex
+        self.assertTrue(os.path.normcase(codex.base()).startswith(os.path.normcase(self.pasta)))
+        with mock.patch.object(instalar, "limpar_versoes_codex") as limpar:
+            instalar.passo_atualizar_clis(False, [], rodar=self.rodar())      # relogio real
+        limpar.assert_called_once()
+
     def test_outra_sessao_atualizando_nao_roda_de_novo(self):
         open(instalar._carimbo_atualizar() + ".trava", "w").close()
         instalar.passo_atualizar_clis(False, [], rodar=self.rodar())
@@ -421,6 +430,87 @@ class TestAtualizarClis(ComEstado):
         instalar.passo_atualizar_clis(False, [], agora=1000.0, rodar=rodar_apagando_trava)
         self.assertEqual(sorted(self.rodados), ["codex", "grok"])
         self.assertTrue(os.path.isfile(instalar._carimbo_atualizar()))
+
+
+@unittest.skipUnless(os.name == "nt", "o Codex standalone usa juncao do Windows")
+class TestVersoesCodex(ComEstado):
+    """O instalador standalone do Codex guarda cada versao em packages/standalone/releases e nunca apaga as antigas
+    (~400 MB cada); a rodada deixa so a que a juncao current aponta."""
+
+    def setUp(self):
+        super().setUp()
+        import _winapi
+        import codex
+        self.home = os.path.join(self.pasta, "codexhome")
+        self.rel = os.path.join(self.home, "packages", "standalone", "releases")
+        self.cfg = config.normalizar({"atualizar_clis": True}, config.PADRAO_NOVO)
+        ps = [mock.patch.object(instalar, "CFG", self.cfg),
+              mock.patch.object(instalar, "comandos_de_atualizacao", lambda: {}),
+              mock.patch.object(instalar, "_codex_exe", lambda: None),
+              mock.patch.object(codex, "base", lambda: self.home)]
+        for p in ps:
+            p.start()
+            self.addCleanup(p.stop)
+        self.atual = self.versao("0.174.0-x86_64-pc-windows-msvc")
+        _winapi.CreateJunction(self.atual, os.path.join(self.home, "packages", "standalone", "current"))
+
+    def versao(self, nome, idade=3600):
+        p = os.path.join(self.rel, nome)
+        os.makedirs(os.path.join(p, "bin"))
+        open(os.path.join(p, "bin", "codex.exe"), "w").close()
+        os.utime(p, (100000.0 - idade,) * 2)
+        return p
+
+    def rodar(self, seco=False):
+        mudou = []
+        instalar.passo_atualizar_clis(seco, mudou, agora=100000.0, rodar=lambda c: 0)
+        return mudou
+
+    def test_deixa_so_a_versao_atual(self):
+        velhas = [self.versao("0.145.0-x86_64-pc-windows-msvc"), self.versao("0.172.0-x86_64-pc-windows-msvc")]
+        mudou = self.rodar()
+        self.assertEqual([v for v in velhas if os.path.exists(v)], [])
+        self.assertTrue(os.path.isfile(os.path.join(self.atual, "bin", "codex.exe")))
+        self.assertEqual(os.listdir(self.rel), ["0.174.0-x86_64-pc-windows-msvc"])
+        self.assertEqual(sorted(mudou), ["versao antiga do Codex apagada: 0.145.0-x86_64-pc-windows-msvc",
+                                         "versao antiga do Codex apagada: 0.172.0-x86_64-pc-windows-msvc"])
+
+    def test_versao_recem_instalada_atualizacao_em_andamento_e_pasta_estranha_ficam(self):
+        nova = self.versao("0.176.0-x86_64-pc-windows-msvc", idade=60)     # movida agora, current ainda nao trocou
+        estranha = self.versao("minha-pasta")
+        self.assertEqual(self.rodar(), [])
+        self.assertTrue(os.path.isdir(nova) and os.path.isdir(estranha))
+        velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
+        staging = self.versao(".staging.0.176.0-x86_64-pc-windows-msvc.123", idade=60)
+        self.assertEqual(self.rodar(), [])                                   # instalador trabalhando: nao mexe
+        self.assertTrue(os.path.isdir(velha) and os.path.isdir(staging))
+
+    def test_sem_current_valido_nao_apaga_nada(self):
+        velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
+        os.rmdir(os.path.join(self.home, "packages", "standalone", "current"))   # tira a juncao, nao o alvo
+        self.assertEqual(self.rodar(), [])
+        os.makedirs(os.path.join(self.home, "packages", "standalone", "current"))  # pasta comum, nao juncao
+        self.assertEqual(self.rodar(), [])
+        self.assertTrue(os.path.isdir(velha) and os.path.isdir(self.atual))
+
+    def test_ensaio_e_desligado_nao_apagam(self):
+        velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
+        self.assertEqual(self.rodar(seco=True), ["apagaria versao antiga do Codex: 0.172.0-x86_64-pc-windows-msvc"])
+        self.cfg["atualizar_clis"] = False
+        self.assertEqual(self.rodar(), [])
+        self.assertTrue(os.path.isdir(velha))
+
+    def test_em_uso_fica_para_depois_e_sobra_parcial_sai_na_proxima(self):
+        velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
+        exe = os.path.join(velha, "bin", "codex.exe")
+        with open(exe, "rb"):                                                # codex velho aberto: renomear falha
+            with mock.patch.object(os, "rename", side_effect=PermissionError("em uso")):
+                self.assertEqual(self.rodar(), ["versao antiga do Codex em uso, fica para depois: "
+                                                "0.172.0-x86_64-pc-windows-msvc"])
+        self.assertTrue(os.path.isfile(exe))                                 # inteira, nao pela metade
+        sobra = self.versao(".apagar-0.150.1-x86_64-pc-windows-msvc")         # rodada anterior apagou pela metade
+        self.rodar()
+        self.assertFalse(os.path.exists(velha) or os.path.exists(sobra))
 
 
 class TestSobrasNpm(ComEstado):
