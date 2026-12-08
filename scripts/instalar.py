@@ -23,6 +23,7 @@ import glob
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 
@@ -149,10 +150,12 @@ def skills_do_claude_ai_em(raiz, rotulo, seco, mudou):
 
 
 def _eh_juncao(caminho):
+    """Juncao (ou link). os.path.isjunction so existe do Python 3.12 em diante; o lstat vale do 3.11."""
     try:
-        return os.path.isjunction(caminho)
-    except AttributeError:          # Python sem isjunction
-        return os.path.realpath(caminho) != os.path.abspath(caminho)
+        st = os.lstat(caminho)
+    except OSError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
 
 
 def montar_mcp():
@@ -1066,7 +1069,7 @@ def limpar_sobras_npm(seco, mudou, agora, codex_exe):
     for e in entradas:
         try:
             if (not SOBRA_NPM_RE.match(e.name) or e.is_symlink() or not e.is_dir(follow_symlinks=False)
-                    or getattr(os.path, "isjunction", lambda _c: False)(e.path)
+                    or _eh_juncao(e.path)
                     or agora - e.stat(follow_symlinks=False).st_mtime < SOBRA_NPM_IDADE_S):
                 continue
         except OSError:
@@ -1089,7 +1092,7 @@ def _releases_do_codex():
     import codex
     raiz = os.path.join(codex.base(), "packages", "standalone")
     rel, current = os.path.join(raiz, "releases"), os.path.join(raiz, "current")
-    if not (_e_juncao(current) or os.path.islink(current)):
+    if not (_eh_juncao(current) or os.path.islink(current)):
         return None
     try:
         alvo = os.path.realpath(current)
@@ -1103,14 +1106,10 @@ def _releases_do_codex():
     return rel, os.path.normcase(os.path.basename(alvo)), entradas
 
 
-def _e_juncao(caminho):
-    return getattr(os.path, "isjunction", lambda _c: False)(caminho)
-
-
 def _tipo_de_release(e, atual, agora):
     """'sobra' (ja renomeada por nos), 'velha' (apagar) ou None (fica: atual, recente, link ou nome desconhecido)."""
     try:
-        if not e.is_dir(follow_symlinks=False) or e.is_symlink() or _e_juncao(e.path):
+        if not e.is_dir(follow_symlinks=False) or e.is_symlink() or _eh_juncao(e.path):
             return None
         if e.name.startswith(APAGAR_PREFIXO):
             return "sobra"

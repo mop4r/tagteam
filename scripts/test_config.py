@@ -485,6 +485,18 @@ class TestVersoesCodex(ComEstado):
         self.assertEqual(self.rodar(), [])                                   # instalador trabalhando: nao mexe
         self.assertTrue(os.path.isdir(velha) and os.path.isdir(staging))
 
+    def test_python_311_sem_isjunction_tambem_limpa(self):
+        """os.path.isjunction so existe do 3.12; no 3.11 a juncao current nao era reconhecida e nada saia (CI)."""
+        velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
+        with mock.patch.dict(os.path.__dict__):
+            os.path.__dict__.pop("isjunction", None)
+            self.assertFalse(hasattr(os.path, "isjunction"))
+            self.assertTrue(instalar._eh_juncao(os.path.join(self.home, "packages", "standalone", "current")))
+            self.assertFalse(instalar._eh_juncao(self.atual))
+            self.assertFalse(instalar._eh_juncao(os.path.join(self.atual, "bin", "codex.exe")))
+            self.assertEqual(self.rodar(), ["versao antiga do Codex apagada: 0.172.0-x86_64-pc-windows-msvc"])
+        self.assertFalse(os.path.exists(velha))
+
     def test_sem_current_valido_nao_apaga_nada(self):
         velha = self.versao("0.172.0-x86_64-pc-windows-msvc")
         os.rmdir(os.path.join(self.home, "packages", "standalone", "current"))   # tira a juncao, nao o alvo
