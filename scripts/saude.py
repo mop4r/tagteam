@@ -31,7 +31,8 @@ PARTES = {
     "claude": {"cli": [os.path.join(CASA, ".local", "bin", "claude.exe")], "which": "claude"},
     "antigravity": {"app": [os.path.join(LOCAL, "Programs", "Antigravity", "Antigravity.exe")],
                     "cli": [os.path.join(LOCAL, "agy", "bin", "agy.exe")]},
-    "grok": {"cli": [os.path.join(CASA, ".grok", "bin", "grok.exe")]},
+    # agent-host.exe: the unified Grok Build that the cursor-agent update puts in place of grok.exe (2026-12-07)
+    "grok": {"cli": [os.path.join(CASA, ".grok", "bin", n) for n in ("grok.exe", "agent-host.exe")]},
     "codex": {"cli": [os.path.join(LOCAL, "Programs", "OpenAI", "Codex", "bin", "codex.exe")], "which": "codex",
               "app": glob.glob(os.path.join(LOCAL, "Packages", "OpenAI.Codex*"))},
     # Grok Build (antigo Cursor): o instalador por usuario usa LOCALAPPDATA; o de maquina, Program Files

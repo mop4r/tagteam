@@ -146,6 +146,8 @@ public static class GrokResume
     {
         string here = Path.GetDirectoryName(typeof(GrokResume).Assembly.Location);
         string grok = Path.Combine(here, "bin", "grok.exe");
+        // unified Grok Build (2026-12-07): the cursor-agent update swaps grok.exe for agent-host.exe
+        if (!File.Exists(grok)) grok = Path.Combine(here, "bin", "agent-host.exe");
         if (grok.IndexOf('"') >= 0 || grok.IndexOf('\r') >= 0 || grok.IndexOf('\n') >= 0)
         {
             Console.Error.WriteLine("Caminho do grok.exe invalido.");
