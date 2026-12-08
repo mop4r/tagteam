@@ -74,7 +74,8 @@ class Base(unittest.TestCase):
         self.db = os.path.join(self.raiz, "app", "state.vscdb")
         p = mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_APP_DB": self.db,
                                          "TAGTEAM_CURSOR_HOME": os.path.join(self.raiz, "cursor"),
-                                         "TAGTEAM_CURSOR_HOST_DIR": os.path.join(self.raiz, "host")})
+                                         "TAGTEAM_CURSOR_HOST_DIR": os.path.join(self.raiz, "host"),
+                                         "TAGTEAM_GROK_HOST_DIR": os.path.join(self.raiz, "grok-host")})
         p.start()
         self.addCleanup(p.stop)
 

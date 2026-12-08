@@ -244,9 +244,11 @@ Nothing is lost. A copy that was continued is never overwritten; the next sync c
 
 <details><summary><b>Grok CLI and Grok Build — aren't they the same?</b></summary>
 
-No. The **Grok CLI** (`grok`, xAI's terminal agent, sessions in `~/.grok/sessions`) and **Grok Build** (formerly
-Cursor: the desktop app and the `cursor-agent` CLI) are separate tools with separate chats. TagTeam syncs both, each in
-its own format.</details>
+They were. The **Grok CLI** (`grok`, xAI's terminal agent, sessions in `~/.grok/sessions`) and **Grok Build** (formerly
+Cursor: the desktop app and the `cursor-agent` CLI) are separate tools with separate chats, and TagTeam syncs both, each
+in its own format. Since December 2026 updating `cursor-agent` installs the **unified Grok CLI 2.x**: `grok` and
+`cursor-agent` become the same program, with chats in `~/.grok/agent-host/sessions`. TagTeam 0.7.4+ reads them (as
+Grok) and stops writing duplicate copies for `cursor-agent`; the desktop app is unchanged.</details>
 
 <details><summary><b>I updated Cursor / Grok Build and my synced chats disappeared from the app</b></summary>
 

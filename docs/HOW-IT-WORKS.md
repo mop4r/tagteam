@@ -85,6 +85,21 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
   one run waits per argument set: the others exit, since the waiting one reads everything once it starts.
 - `grok sessions list` shows the same list as the resume picker; `grok usage` only works inside the TUI, so there is
   no automatic handoff *from* Grok.
+- **Grok CLI 2.x ("unified", December 2026).** Updating `cursor-agent` replaces `~/.grok/bin/grok.exe` with
+  `agent-host.exe`, and `grok`, `cursor-agent` and `agent` become **the same program**; nothing records which command
+  opened a chat, so all of them count as Grok. New chats live in `~/.grok/agent-host/sessions/<id>/`: `meta.json`
+  (`origin`, `title`, `workspacePaths`, `latestRootBlobIdHex`) and `session.sqlite` (`cursorDiskKV`, blobs
+  `agentKv:blob:<sha256>`; the root is the old Cursor CLI root, one `f8` per turn, so `grok_host.py` reuses the Cursor
+  reader; the title may be only in `ItemTable` `agentHost:listingProjection`). A root equal to the SHA-256 of nothing is
+  a chat opened with no message. `session-leases/<id>.lock` holds the pid of the process that has it open.
+- The 2.x CLI still opens copies in `~/.grok/sessions`: opening one **migrates it to the agent host under the same id**
+  (`origin: migrated-from-renderer-cas`), a snapshot of that moment. TagTeam keeps writing copies there; Grok → Claude
+  reads the agent host (a native chat becomes "[Grok] …"; a migrated copy with new questions is appended to the Claude
+  session it came from, matched by question text, since the copy may have moved on after the snapshot; otherwise it is
+  a mirror), and the `~/.grok/sessions` loop skips ids that migrated. When a newer Claude version is written, the stale
+  migrated snapshot is removed, never while it is open or has questions Claude has not received yet. Copies in
+  `~/.cursor/chats` do **not** open in the 2.x CLI ("references 1 piece(s) that cannot be read"), so with a unified
+  `cursor-agent` TagTeam stops writing them. The Grok hook (`config.toml`) fires for `cursor-agent` too.
 
 ## OpenAI Codex (app and CLI)
 - The app and the CLI share `~/.codex`; one write shows up in both. TagTeam never touches Codex's databases: it starts

@@ -25,7 +25,8 @@ def base():
 
 
 def instalado():
-    return os.path.isdir(os.path.join(base(), "sessions"))
+    """Grok 1.x (~/.grok/sessions) ou 2.x (agent host: o CLI novo ainda abre as copias gravadas em sessions)."""
+    return any(os.path.isdir(os.path.join(base(), *p)) for p in (("sessions",), ("agent-host", "sessions")))
 
 
 def pasta_do_cwd(cwd):

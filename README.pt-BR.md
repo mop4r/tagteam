@@ -112,6 +112,11 @@ Atualizou o Cursor / Grok Build e as conversas sincronizadas sumiram do app? Atu
 deixe uma sincronização rodar (ou `python -I sincronizar.py --direcao cursor`): as cópias são regravadas com o estado e
 o app importa na próxima abertura.
 
+Desde dezembro de 2026 o update do `cursor-agent` instala o **Grok CLI 2.x unificado**: `grok` e `cursor-agent` viram
+o mesmo programa, com as conversas em `~/.grok/agent-host/sessions`. O TagTeam 0.7.4+ as lê (como Grok), leva a
+continuação de uma cópia de volta para a mesma conversa do Claude e para de gravar a cópia duplicada do `cursor-agent`
+(a de `~/.cursor/chats` nem abre no CLI novo). O app de desktop não muda.
+
 Servidores MCP locais (`node.exe`, `wsl.exe`…) abrem sem janela de console (o worker do app abria um terminal para
 cada um a cada abertura).
 

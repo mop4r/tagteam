@@ -49,6 +49,7 @@ import cursor  # noqa: E402
 import cursor_app  # noqa: E402
 import cursor_host  # noqa: E402
 import grok  # noqa: E402
+import grok_host  # noqa: E402
 import linhagem  # noqa: E402
 import para_claude  # noqa: E402
 import servidor_local  # noqa: E402
@@ -126,6 +127,7 @@ def ler_estado():
         "importadas_cursor_app": _filtrar(d, "importadas_cursor_app",
                                           lambda _k, v: _entrada_valida(v, "id") and isinstance(v.get("mensagens"), int)),
         "vistas_cursor_host": _filtrar(d, "vistas_cursor_host", lambda k, v: ID_RE.match(str(k)) and isinstance(v, str)),
+        "vistas_grok_host": _filtrar(d, "vistas_grok_host", lambda k, v: ID_RE.match(str(k)) and isinstance(v, str)),
     }
 
 
@@ -567,7 +569,8 @@ def para_grok(a, estado, cont):
             upd_ant = os.path.join(anterior["pasta"], "updates.jsonl") if anterior else ""
             existe_upd = bool(upd_ant and os.path.isfile(upd_ant))
             m = grok.marca(anterior["pasta"]) if anterior else None
-            if anterior and not (m is not None or (nativa and existe_upd)) and not a.forcar:
+            no_host = bool(anterior and grok_host.tem(anterior["id"]))   # o Grok 2.x tem esta (nativa ou migrada)
+            if anterior and not (m is not None or (nativa and existe_upd) or no_host) and not a.forcar:
                 cont["c>g apagadas_no_grok"] += 1
                 continue
             marca_ant = (anterior.get("fonte_tamanho"), anterior.get("fonte_mtime")) if anterior else (None, None)
@@ -589,6 +592,11 @@ def para_grok(a, estado, cont):
             if not any(t.papel == "usuario" for t in conv.turnos):
                 cont["c>g vazias"] += 1
                 continue
+            if no_host and not a.seco:
+                espera = _grok_host_segura(anterior, sessao)
+                if espera:
+                    cont["c>g " + espera] += 1
+                    continue
             rotulo = "c>g atualizadas" if anterior else "c>g criadas"
             if a.seco:
                 print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
@@ -598,11 +606,15 @@ def para_grok(a, estado, cont):
                 pasta = grok.gravar_sessao(conv, sid, cwd_local(conv.cwd), fonte)
                 if anterior and not manter and anterior["pasta"] != pasta:
                     if nativa:
-                        linhagem.arquivar_substituida(PASTA_ESTADO, "grok", anterior["id"], anterior["pasta"])
-                        grok.apagar(anterior["pasta"], permitir_nativa=True)
+                        guardar = os.path.join(grok_host.pasta_sessoes(), anterior["id"]) if no_host else anterior["pasta"]
+                        linhagem.arquivar_substituida(PASTA_ESTADO, "grok", anterior["id"], guardar)
+                        if existe_upd:
+                            grok.apagar(anterior["pasta"], permitir_nativa=True)
                         estado["exportadas_grok"].pop(anterior["id"], None)
-                    else:
+                    elif os.path.isdir(anterior["pasta"]):
                         grok.apagar(anterior["pasta"])           # voce continuou la? (manter) entao a antiga fica
+                if anterior and not manter and no_host:
+                    grok_host.apagar(anterior["id"])             # o Grok 2.x abre a versao nova; a velha sai
                 imp[sessao] = {"id": sid, "versao": versao, "pasta": pasta,
                                "fonte_tamanho": marca_f[0], "fonte_mtime": marca_f[1],
                                "turnos_claude": len(conv.turnos),
@@ -639,6 +651,8 @@ def grok_para_claude(a, estado, cont, novas):
     for pasta, sid in grok.sessoes():
         if (a.grok and sid != a.grok) or a.sessao or a.cascade or a.codex or a.cursor:
             continue
+        if grok_host.tem(sid):
+            continue                                     # o Grok 2.x migrou: quem vale e a do agent host (abaixo)
         try:
             m = grok.marca(pasta)
             tam_upd = os.path.getsize(os.path.join(pasta, "updates.jsonl"))
@@ -695,6 +709,145 @@ def grok_para_claude(a, estado, cont, novas):
         except (OSError, ValueError, RuntimeError) as e:
             cont["erro"] += 1
             print(f"erro na sessao {sid} (grok -> claude): {type(e).__name__}: {e}", file=sys.stderr)
+    _grok_host_para_claude(ctx)
+
+
+# ---------------------------------------------------------------- Grok 2.x (agent host) -> Claude
+def _normal(texto):
+    return " ".join((texto or "").split())
+
+
+def _base_no_claude(conv, sessao_claude):
+    """Quantas perguntas do comeco da sessao do agent host ja estao na conversa do Claude: ate a ultima pergunta dela
+    que o Claude tambem tem. None se a sessao do Claude sumiu. Pelo texto, e nao pela contagem: a copia migrada e um
+    retrato da hora em que ela foi aberta no CLI novo, e o Claude pode ter andado depois. Pergunta nova igual a uma
+    antiga ("continue") conta como antiga: perde-se um turno, nunca se duplica a conversa."""
+    caminho = para_claude.achar_sessao(sessao_claude)
+    if caminho is None:
+        return None
+    do_claude = {_normal(t.texto) for t in claude_jsonl.ler_conversa(caminho, sessao_claude).turnos
+                 if t.papel == "usuario"}
+    base = vistas = 0
+    for t in conv.turnos:
+        if t.papel == "usuario":
+            vistas += 1
+            if _normal(t.texto) in do_claude:
+                base = vistas
+    return base
+
+
+def _grok_host_segura(anterior, sessao):
+    """Claude -> Grok com a versao anterior no agent host: so troca se ninguem esta com ela aberta e se ela nao tem
+    pergunta que o Claude ainda nao recebeu (a volta, logo depois nesta rodada, traz primeiro; a copia se atualiza na
+    seguinte). Devolve o motivo de esperar, ou None para seguir."""
+    sid = anterior["id"]
+    if grok_host.aberta(sid):
+        return "grok_aberto"
+    conv_h, _assin, _perguntas = grok_host.ler(sid)
+    base = _base_no_claude(conv_h, sessao)
+    if base is not None and linhagem.tem_conteudo(grok_host.depois_da_pergunta(conv_h.turnos, base)):
+        return "continuadas_no_grok"
+    return None
+
+
+def _indice_depois(turnos, k):
+    """Posicao do 1o turno depois das k primeiras perguntas (e das respostas a elas)."""
+    return len(turnos) - len(grok_host.depois_da_pergunta(turnos, k))
+
+
+def _grok_host_para_claude(ctx):
+    """Conversas do Grok CLI 2.x (agent host; tambem as do cursor-agent, que e o mesmo programa) para o Claude:
+    nativa vira "[Grok] ..."; copia do Claude que migrou (do Grok 1.x ou do Cursor CLI, mesmo id) e foi continuada
+    entra no fim da conversa de origem; a que ninguem continuou e espelho. So relê sessao que mudou (vistas_grok_host)."""
+    a, estado, cont = ctx["a"], ctx["estado"], ctx["cont"]
+    if not grok_host.existe():
+        return
+    vistas = estado["vistas_grok_host"]
+    for sid, meta in grok_host.sessoes():
+        if (a.grok and sid != a.grok) or a.sessao or a.cascade or a.codex or a.cursor:
+            continue
+        marca = grok_host.marca(meta)
+        if vistas.get(sid) == marca and not a.forcar:
+            cont["g>c iguais"] += 1
+            continue
+        erros, depois = cont["erro"], cont["g>c depois"]
+        try:
+            _um_do_grok_host(ctx, sid)
+        except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error) as e:
+            cont["erro"] += 1
+            print(f"erro na sessao {sid} (grok 2.x -> claude): {type(e).__name__}: {e}", file=sys.stderr)
+        if not a.seco and cont["erro"] == erros and cont["g>c depois"] == depois:
+            vistas[sid] = marca                           # a proxima rodada so olha de novo se ela andar
+            gravar_estado(estado)
+
+
+def _um_do_grok_host(ctx, sid):
+    a, estado, cont = ctx["a"], ctx["estado"], ctx["cont"]
+    conv, assin, _perguntas = grok_host.ler(sid)
+    rec = estado["exportadas_grok"].get(sid)
+    if rec:                                               # ja tem conversa no Claude (nativa daqui ou do Grok 1.x)
+        if para_claude.achar_sessao(rec["sessao"]) is None and not a.forcar:
+            cont["g>c apagadas_no_claude"] += 1
+            return
+        if not rec.get("host"):                           # nativa do 1.x que migrou: o leitor e outro, recontar
+            rec["turnos"] = _indice_depois(conv.turnos, _base_no_claude(conv, rec["sessao"]) or 0)
+            rec["host"] = True
+        if rec.get("assinatura") == assin and not a.forcar:
+            cont["g>c iguais"] += 1
+            return
+        _exportar_do_grok_host(ctx, sid, conv, assin, rec)
+        return
+    for chave in ("importadas_grok", "importadas_cursor"):
+        sessao_origem, rec_imp = linhagem.achar_importada(estado[chave], "id", sid)
+        if sessao_origem:
+            break
+    if sessao_origem:                                     # copia do Claude que o CLI novo migrou
+        base = _base_no_claude(conv, sessao_origem)
+        if base is None:
+            cont["g>c apagadas_no_claude"] += 1
+            return
+        novos = grok_host.depois_da_pergunta(conv.turnos, base)
+        if not linhagem.tem_conteudo(novos):
+            cont["g>c espelhos"] += 1
+            return
+        base_sync = {"padrao": {"id": sid, "versao": 0, "pasta": rec_imp.get("pasta", "")}, "marca_fallback": None,
+                     "campos": {"assin_sync": assin}}
+        tratado, _divergiu = _aplicar_fast_forward(ctx, estado[chave], sessao_origem, novos, "grok", base_sync, "g>c")
+        if tratado:
+            return
+    _exportar_do_grok_host(ctx, sid, conv, assin, None)   # nativa, ou copia continuada depois que o Claude andou
+
+
+def _exportar_do_grok_host(ctx, sid, conv, assin, rec):
+    a, estado, cont, novas = ctx["a"], ctx["estado"], ctx["cont"], ctx["novas"]
+    if not any(t.papel == "usuario" for t in conv.turnos):
+        cont["g>c vazias"] += 1
+        return
+    rotulo = "g>c atualizadas" if rec else "g>c criadas"
+    if a.seco:
+        print(f"{rotulo}: {conv.titulo} ({len(conv.turnos)} turnos)")
+        cont[rotulo] += 1
+        return
+    if rec:
+        junta = _juntar_no_claude(ctx, rec, conv, "grok", assin)
+        if junta is not None:
+            cont["g>c " + junta] += 1
+            return
+    versao = rec["versao"] if rec else 0
+    sessao = rec["sessao"] if rec else para_claude.id_sessao(sid, versao, "grok")
+    cwd = cwd_local(conv.cwd)
+    ctx["versao_cc"] = ctx["versao_cc"] or para_claude.versao_claude()
+    destino = para_claude.gravar_sessao(conv, sessao, para_claude.pasta_do_projeto(cwd), cwd, ctx["versao_cc"], "grok")
+    st_s = linhagem.marca_arquivo(destino)
+    estado["exportadas_grok"][sid] = {"sessao": sessao, "versao": versao, "assinatura": assin,
+                                      "turnos": len(conv.turnos), "marca_claude": list(st_s), "host": True}
+    estado["importadas_grok"][sessao] = {
+        "id": sid, "versao": 0, "pasta": os.path.join(grok_host.pasta_sessoes(), sid), "fonte_tamanho": st_s[0],
+        "fonte_mtime": st_s[1], "turnos_claude": len(conv.turnos), "assin_sync": assin, "origem_nativa": True,
+        "host": True}
+    gravar_estado(estado)
+    novas.add(sessao)
+    cont[rotulo] += 1
 
 
 # ---------------------------------------------------------------- Claude -> Codex
@@ -1070,6 +1223,11 @@ def _para_cursor_cli(a, estado, cont):
     """Grava as sessoes do Claude como conversas do CLI do Cursor. Continuada no Cursor sem fast-forward nunca e
     sobrescrita: a versao nova do Claude vira outra conversa e a continuada fica."""
     if not (os.path.isdir(cursor.pasta_chats()) or cursor.cli()):
+        return
+    if grok_host.cursor_unificado():
+        # o cursor-agent virou o Grok 2.x: a copia do Grok ja aparece nele, e a do ~/.cursor/chats nem abre (o CLI
+        # novo recusa o molde antigo: "references 1 piece(s) that cannot be read"); gravar aqui so duplicaria a lista
+        cont["c>u cli unificado com o grok"] += 1
         return
     molde = None
     imp = estado["importadas_cursor"]
