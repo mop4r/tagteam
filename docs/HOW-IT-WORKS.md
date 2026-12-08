@@ -99,7 +99,11 @@ each AI syncs with Claude, and whatever just arrived from one side is relayed to
   a mirror), and the `~/.grok/sessions` loop skips ids that migrated. When a newer Claude version is written, the stale
   migrated snapshot is removed, never while it is open or has questions Claude has not received yet. Copies in
   `~/.cursor/chats` do **not** open in the 2.x CLI ("references 1 piece(s) that cannot be read"), so with a unified
-  `cursor-agent` TagTeam stops writing them. The Grok hook (`config.toml`) fires for `cursor-agent` too.
+  `cursor-agent` TagTeam stops writing them. Since 0.7.6 a full sync (no single-chat filter) also deletes the old
+  copies there, one by one and only when the chat is in Claude, has a Grok copy (`~/.grok/sessions` or the agent
+  host) and was not continued in the Cursor CLI without reaching Claude; native Cursor chats and copies that fail
+  a check stay, counted by reason (`c>u copias antigas …`). The Grok hook (`config.toml`) fires for `cursor-agent`
+  too.
 
 ## OpenAI Codex (app and CLI)
 - The app and the CLI share `~/.codex`; one write shows up in both. TagTeam never touches Codex's databases: it starts

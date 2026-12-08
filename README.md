@@ -257,7 +257,9 @@ They were. The **Grok CLI** (`grok`, xAI's terminal agent, sessions in `~/.grok/
 Cursor: the desktop app and the `cursor-agent` CLI) are separate tools with separate chats, and TagTeam syncs both, each
 in its own format. Since December 2026 updating `cursor-agent` installs the **unified Grok CLI 2.x**: `grok` and
 `cursor-agent` become the same program, with chats in `~/.grok/agent-host/sessions`. TagTeam 0.7.4+ reads them (as
-Grok) and stops writing duplicate copies for `cursor-agent`; the desktop app is unchanged.</details>
+Grok) and stops writing duplicate copies for `cursor-agent`; since 0.7.6 a full sync also removes the old
+`~/.cursor/chats` copies that are already in Claude and in Grok (they were listed twice and didn't open). The
+desktop app is unchanged.</details>
 
 <details><summary><b>I updated Cursor / Grok Build and my synced chats disappeared from the app</b></summary>
 

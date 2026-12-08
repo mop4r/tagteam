@@ -19,7 +19,7 @@ import grok  # noqa: E402
 import grok_host  # noqa: E402
 import para_claude  # noqa: E402
 import sincronizar  # noqa: E402
-from test_cursor import MOLDE, conversa  # noqa: E402
+from test_cursor import MOLDE, conversa, nativa  # noqa: E402
 from test_linhagem import CWD, args, escrever_claude  # noqa: E402
 
 SID = "3a0e3c1e-1f7b-4c55-9d43-6c1d2b7e9a10"
@@ -139,7 +139,7 @@ class TestLeitor(Base):
         self.assertFalse(grok_host.cursor_unificado(os.path.join(self.raiz, "nao-existe.cmd")))
 
 
-class TestFluxo(Base):
+class BaseFluxo(Base):
     """Grok 2.x <-> Claude pela rodada de verdade (sincronizar), com o Claude e o Grok numa pasta temporaria."""
 
     def setUp(self):
@@ -181,6 +181,9 @@ class TestFluxo(Base):
         sessao_host(gid, conversa(perguntas, cwd=CWD), titulo="Unica", origem="migrated-from-renderer-cas")
         return gid
 
+
+
+class TestFluxo(BaseFluxo):
     def test_nativa_vira_grok_no_claude_e_depois_so_acrescenta(self):
         sessao_host(SID, conversa(["no grok novo"], cwd=CWD), titulo="Do Grok")
         novas = set()
@@ -271,6 +274,88 @@ class TestFluxo(Base):
             c = self.rodar(sincronizar._para_cursor_cli)
             self.assertEqual(c["c>u cli unificado com o grok"], 1)
             self.assertEqual(os.listdir(cursor.pasta_chats()), [])
+
+
+class TestLimpaCursorUnificado(BaseFluxo):
+    """Com o cursor-agent unificado ao Grok, as copias antigas do ~/.cursor/chats duplicam a lista do CLI e nao abrem:
+    a rodada completa tira as que ja estao no Claude e no Grok, e so elas."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {"TAGTEAM_CURSOR_HOME": os.path.join(self.raiz, "cursor")})
+        p.start()
+        self.addCleanup(p.stop)
+        self.unificado = True
+        p = mock.patch.object(grok_host, "cursor_unificado", lambda *_a: self.unificado)
+        p.start()
+        self.addCleanup(p.stop)
+        self.assertEqual(self.rodar(sincronizar.para_grok)["c>g criadas"], 1)    # a copia do Grok ja existe
+
+    def copia_cursor(self, sessao, perguntas=("oi claude",), turnos_da_marca=None):
+        aid = cursor.id_para_sessao(sessao)
+        pasta = cursor.gravar_conversa(conversa(list(perguntas), cwd=CWD), CWD, MOLDE, aid, "Unica",
+                                       {"fonte": "claude:" + sessao})
+        if turnos_da_marca is not None:                   # continuada no Cursor depois da copia
+            db = sqlite3.connect(os.path.join(pasta, "store.db"))
+            db.execute("update meta set value = ? where key = ?",
+                       (json.dumps({"fonte": "claude:" + sessao, "turnos": turnos_da_marca}), cursor.MARCA))
+            db.commit()
+            db.close()
+        self.estado["importadas_cursor"][sessao] = {"id": aid, "versao": 0, "pasta": pasta}
+        return pasta
+
+    def test_apaga_a_copia_que_ja_esta_no_claude_e_no_grok(self):
+        pasta = self.copia_cursor(self.sessao)
+        c = self.rodar(sincronizar._para_cursor_cli)
+        self.assertEqual(c["c>u copias antigas apagadas"], 1)
+        self.assertFalse(os.path.exists(pasta))
+        self.assertEqual(os.listdir(cursor.pasta_chats()), [])                # a pasta do grupo vazia sai junto
+        self.assertNotIn(self.sessao, self.estado["importadas_cursor"])
+        self.assertEqual(self.rodar(sincronizar._para_cursor_cli)["c>u copias antigas apagadas"], 0)
+
+    def test_nativa_do_cursor_fica(self):
+        pasta = nativa(["minha"], SID)
+        self.rodar(sincronizar._para_cursor_cli)
+        self.assertTrue(os.path.isdir(pasta))
+
+    def test_sem_copia_no_grok_fica(self):
+        shutil.rmtree(self.estado["importadas_grok"][self.sessao]["pasta"])
+        pasta = self.copia_cursor(self.sessao)
+        self.assertEqual(self.rodar(sincronizar._para_cursor_cli)["c>u copias antigas sem copia no grok"], 1)
+        self.assertTrue(os.path.isdir(pasta))
+
+    def test_sem_a_conversa_no_claude_fica(self):
+        pasta = self.copia_cursor("33333333-3333-4333-8333-333333333333")
+        self.rodar(sincronizar._para_cursor_cli)
+        self.assertTrue(os.path.isdir(pasta))
+
+    def test_continuada_no_cursor_e_nao_levada_ao_claude_fica(self):
+        pasta = self.copia_cursor(self.sessao, ("oi claude", "continuei no cursor"), turnos_da_marca=1)
+        self.assertEqual(self.rodar(sincronizar._para_cursor_cli)["c>u copias antigas continuadas"], 1)
+        self.assertTrue(os.path.isdir(pasta))
+
+    def test_continuada_ja_levada_ao_claude_sai(self):
+        pasta = self.copia_cursor(self.sessao, ("oi claude", "continuei no cursor"), turnos_da_marca=1)
+        self.estado["importadas_cursor"][self.sessao]["assin_sync"] = cursor.assinatura(pasta)
+        self.assertEqual(self.rodar(sincronizar._para_cursor_cli)["c>u copias antigas apagadas"], 1)
+        self.assertFalse(os.path.exists(pasta))
+
+    def test_seco_so_conta(self):
+        pasta = self.copia_cursor(self.sessao)
+        self.assertEqual(self.rodar(sincronizar._para_cursor_cli, seco=True)["c>u copias antigas apagadas"], 1)
+        self.assertTrue(os.path.isdir(pasta))
+        self.assertIn(self.sessao, self.estado["importadas_cursor"])
+
+    def test_rodada_de_uma_conversa_so_nao_limpa(self):
+        pasta = self.copia_cursor(self.sessao)
+        self.rodar(sincronizar._para_cursor_cli, sessao=self.sessao)
+        self.assertTrue(os.path.isdir(pasta))
+
+    def test_sem_cli_unificado_nada_sai(self):
+        self.unificado = False
+        pasta = self.copia_cursor(self.sessao)
+        self.rodar(sincronizar._para_cursor_cli)
+        self.assertTrue(os.path.isdir(pasta))
 
 
 if __name__ == "__main__":

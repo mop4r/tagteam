@@ -278,6 +278,26 @@ class TestInstalarObedece(ComEstado):
             instalar.gravar_atalhos({"Grok.lnk": "x"}, "i", False, [], "grok")
         self.assertEqual(os.listdir(menu), ["Outro.lnk"])
 
+    def test_atalhos_com_o_mesmo_comando_saem_com_argumentos_diferentes(self):
+        # o Menu Iniciar junta atalhos de alvo e argumentos iguais e mostra um so: "Grok --resume" sumia quando o
+        # "Cursor CLI --resume" passou a abrir o mesmo seletor
+        menu = os.path.join(self.home, "menu")
+        os.makedirs(menu)
+        self.com_cfg()
+        chamadas = []
+
+        def rodar(cmd, **_kw):
+            chamadas.append(cmd)
+            return mock.Mock(returncode=0, stdout="gravado", stderr="")
+        with mock.patch.object(instalar, "MENU", menu), mock.patch("subprocess.run", rodar):
+            instalar.gravar_atalhos({"Grok --resume.lnk": "& 'x.exe'"}, "i", False, [], "grok")
+            instalar.gravar_atalhos({"Cursor CLI --resume.lnk": "& 'x.exe'"}, "i", False, [], "cursor")
+        args = [c[c.index("-Argumentos") + 1] for c in chamadas]
+        self.assertEqual(len(args), 2)
+        self.assertNotEqual(args[0], args[1])
+        self.assertIn("Grok --resume", args[0])
+        self.assertIn("& 'x.exe'", args[0])
+
     def test_passo_que_falha_nao_impede_os_outros(self):
         feitos = []
 

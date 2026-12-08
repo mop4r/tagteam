@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -1250,6 +1251,76 @@ def _cursor_cli_divergiu(anterior, m):
     return bool(anterior.get("origem_nativa"))
 
 
+def _copia_cursor_dispensavel(estado, pasta, aid, sessao_por_id):
+    """None se a copia antiga do ~/.cursor/chats ja esta no destino certo (a conversa no Claude, a copia no Grok e
+    nada continuado so no Cursor); senao o motivo de ela ficar. Nativa do Cursor (sem a marca) sempre fica."""
+    m = cursor.marca(pasta)
+    if m is None:
+        return "nativas"
+    sessao = sessao_por_id.get(aid) or linhagem.sessao_da_marca(m.get("fonte"))
+    if not sessao or not ID_RE.match(sessao) or para_claude.achar_sessao(sessao) is None:
+        return "sem a conversa no claude"
+    g = estado["importadas_grok"].get(sessao)
+    if not g or not (os.path.isdir(g.get("pasta", "")) or grok_host.tem(g.get("id"))):
+        return "sem copia no grok"
+    if cursor.turnos(pasta) > m.get("turnos", 0):          # continuada no Cursor: so sai se ja chegou ao Claude
+        rec = estado["importadas_cursor"].get(sessao) or {}
+        exp = estado["exportadas_cursor"].get(aid) or {}
+        assin = cursor.assinatura(pasta)
+        if assin not in (rec.get("assin_sync"), exp.get("assinatura")):
+            return "continuadas"
+    return None
+
+
+def _limpar_copias_cursor_unificado(a, estado, cont):
+    """Com o cursor-agent unificado ao Grok, o CLI lista as copias antigas do ~/.cursor/chats ao lado das do Grok (cada
+    conversa duas vezes) e nem as abre. Tira as que ja estao no destino certo; as outras ficam, com o motivo contado."""
+    sessao_por_id = {r.get("id"): s for s, r in estado["importadas_cursor"].items()}
+    apagadas = set()
+    for pasta, aid in cursor.conversas():
+        try:
+            motivo = _copia_cursor_dispensavel(estado, pasta, aid, sessao_por_id)
+        except (OSError, ValueError, KeyError, sqlite3.Error):
+            motivo = "que nao se leem"
+        if motivo:
+            if motivo != "nativas":
+                cont["c>u copias antigas " + motivo] += 1
+            continue
+        cont["c>u copias antigas apagadas"] += 1
+        if a.seco:
+            continue
+        try:
+            cursor.apagar(pasta)
+        except OSError as e:                                # aberta em outro programa: fica para a proxima rodada
+            cont["erro"] += 1
+            print(f"erro ao apagar a copia antiga {aid} (cursor): {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        apagadas.add(aid)
+        sessao = sessao_por_id.get(aid)
+        if sessao and estado["importadas_cursor"].get(sessao, {}).get("id") == aid:
+            del estado["importadas_cursor"][sessao]         # se o CLI voltar a ser do Cursor, a copia e regravada
+    if apagadas:
+        _limpar_restos_cursor(apagadas)
+        gravar_estado(estado)
+
+
+def _limpar_restos_cursor(ids):
+    """Pastas de grupo que ficaram vazias e os transcritos do CLI antigo (~/.cursor/projects/.../<id>) das apagadas."""
+    raiz = cursor.pasta_chats()
+    for grupo in os.listdir(raiz):
+        g = os.path.join(raiz, grupo)
+        with contextlib.suppress(OSError):
+            if os.path.isdir(g) and not os.listdir(g):
+                os.rmdir(g)
+    projetos = os.path.join(cursor.base(), "projects")
+    for atual, dirs, _arqs in os.walk(projetos):
+        for d in [d for d in dirs if d in ids and ID_RE.match(d)]:
+            alvo = os.path.join(atual, d)
+            if not os.path.islink(alvo):
+                shutil.rmtree(alvo, ignore_errors=True)
+            dirs.remove(d)
+
+
 def para_cursor(a, estado, cont):
     """Claude -> Cursor: o CLI (~/.cursor/chats) e o app (state.vscdb)."""
     _para_cursor_cli(a, estado, cont)
@@ -1265,6 +1336,8 @@ def _para_cursor_cli(a, estado, cont):
         # o cursor-agent virou o Grok 2.x: a copia do Grok ja aparece nele, e a do ~/.cursor/chats nem abre (o CLI
         # novo recusa o molde antigo: "references 1 piece(s) that cannot be read"); gravar aqui so duplicaria a lista
         cont["c>u cli unificado com o grok"] += 1
+        if not (a.sessao or a.cascade or a.grok or a.codex or a.cursor or a.so):   # so na rodada completa
+            _limpar_copias_cursor_unificado(a, estado, cont)
         return
     molde = None
     imp = estado["importadas_cursor"]

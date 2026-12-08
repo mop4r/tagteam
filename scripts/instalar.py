@@ -461,10 +461,16 @@ def gravar_atalhos(comandos, icone, seco, mudou, ia):
         return
     wt = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps", "wt.exe")
     for nome, comando in comandos.items():
+        # o nome do atalho vira o titulo da janela: alem de dizer o que esta aberto, deixa os argumentos unicos. O Menu
+        # Iniciar junta atalhos de alvo e argumentos iguais e mostra um so ("Grok --resume" e "Cursor CLI --resume"
+        # abrem o mesmo seletor quando o cursor-agent e o Grok unificado)
+        titulo = os.path.splitext(nome)[0]
         if os.path.isfile(wt):
-            alvo, args = wt, f'-d "{WS}" powershell.exe -NoExit -Command "{comando}"'
+            # ";" separa comandos no wt: o titulo vai pela opcao dele, nunca por "...; comando"
+            alvo, args = wt, f'--title "{titulo}" -d "{WS}" powershell.exe -NoExit -Command "{comando}"'
         else:
-            alvo, args = POWERSHELL, f'-NoExit -Command "{comando}"'
+            titulo_ps = titulo.replace("'", "''")
+            alvo, args = POWERSHELL, f"-NoExit -Command \"$Host.UI.RawUI.WindowTitle='{titulo_ps}'; {comando}\""
         if seco:
             continue
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",

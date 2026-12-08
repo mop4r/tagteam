@@ -115,7 +115,8 @@ o app importa na próxima abertura.
 Desde dezembro de 2026 o update do `cursor-agent` instala o **Grok CLI 2.x unificado**: `grok` e `cursor-agent` viram
 o mesmo programa, com as conversas em `~/.grok/agent-host/sessions`. O TagTeam 0.7.4+ as lê (como Grok), leva a
 continuação de uma cópia de volta para a mesma conversa do Claude e para de gravar a cópia duplicada do `cursor-agent`
-(a de `~/.cursor/chats` nem abre no CLI novo). O app de desktop não muda.
+(a de `~/.cursor/chats` nem abre no CLI novo). Desde a 0.7.6 a rodada completa também apaga as cópias antigas do
+`~/.cursor/chats` que já estão no Claude e no Grok (apareciam duas vezes e não abriam). O app de desktop não muda.
 
 **O que fica de fora, em qualquer sentido** (contado como `vazias` no resumo da rodada): conversa sem nenhuma mensagem
 de gente; conversa cujo primeiro pedido começa com `[orquestrador]` (quem usa um orquestrador que delega trabalho a
