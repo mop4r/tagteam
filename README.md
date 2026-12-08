@@ -193,6 +193,15 @@ Windows, which is why TagTeam does it.
 Local MCP servers (`node.exe`, `wsl.exe`…) are launched without a console window (the app's agent worker would
 otherwise open a terminal for each one every time it starts or reloads them).
 
+**What stays out, in every direction** (counted as `vazias` in the run summary):
+- chats with no message from a person;
+- chats whose first request starts with `[orquestrador]`: if you run an orchestrator that delegates work to these CLIs
+  (`codex exec`, `agy -p`, `grok -p`), start each delegated prompt with that tag and those throwaway sessions never
+  reach Claude's resume list nor the other AIs (the tag is found even after the `<timestamp>`/`<user_query>` wrapper
+  the Grok CLI 2.x adds);
+- chats made in an **excluded folder** or its subfolders (monitor → `C` options, `pastas_excluidas` in
+  `config.json`). Since 0.7.5 this also holds for chats that start in the other AIs, not only for those leaving Claude.
+
 ## 🛠️ Manual commands
 
 ```powershell

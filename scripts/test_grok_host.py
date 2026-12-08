@@ -149,6 +149,7 @@ class TestFluxo(Base):
                   mock.patch.object(sincronizar, "PASTA_ESTADO", self.raiz),
                   mock.patch.object(sincronizar, "ESTADO", os.path.join(self.raiz, "estado.json")),
                   mock.patch.object(sincronizar, "cwd_local", lambda c: c),
+                  mock.patch.object(sincronizar.config, "carregar", lambda: {}),
                   mock.patch.object(para_claude, "projetos_claude", lambda: self.projetos),
                   mock.patch.object(para_claude, "versao_claude", lambda: "2.1.0"),
                   mock.patch.object(grok_host, "_vivo", lambda _p: False)):
@@ -198,10 +199,13 @@ class TestFluxo(Base):
         sessao_host("6d3b6f4b-4cae-4f88-a076-9f4a5eab2d43", conversa(["outra"], cwd=CWD))
         self.assertEqual(self.rodar(sincronizar.grok_para_claude, set(), grok=SID)["g>c criadas"], 1)
 
-    def test_vazia_nao_vai(self):
+    def test_vazia_e_de_pasta_excluida_nao_vao(self):
         sessao_host(SID, conversa(["oi"], cwd=CWD), vazia=True)
-        c = self.rodar(sincronizar.grok_para_claude, set())
-        self.assertEqual(c["g>c criadas"], 0)
+        excluida = os.path.join(self.raiz, "bench")
+        sessao_host("6d3b6f4b-4cae-4f88-a076-9f4a5eab2d43", conversa(["tarefa"], cwd=excluida))
+        with mock.patch.object(sincronizar.config, "carregar", lambda: {"pastas_excluidas": [excluida]}):
+            c = self.rodar(sincronizar.grok_para_claude, set())
+        self.assertEqual((c["g>c criadas"], c["g>c vazias"]), (0, 1))
         self.assertEqual(self.sessoes_claude(), [self.sessao])
 
     def test_copia_migrada_sem_pergunta_nova_e_espelho(self):

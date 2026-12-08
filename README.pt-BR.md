@@ -117,6 +117,13 @@ o mesmo programa, com as conversas em `~/.grok/agent-host/sessions`. O TagTeam 0
 continuação de uma cópia de volta para a mesma conversa do Claude e para de gravar a cópia duplicada do `cursor-agent`
 (a de `~/.cursor/chats` nem abre no CLI novo). O app de desktop não muda.
 
+**O que fica de fora, em qualquer sentido** (contado como `vazias` no resumo da rodada): conversa sem nenhuma mensagem
+de gente; conversa cujo primeiro pedido começa com `[orquestrador]` (quem usa um orquestrador que delega trabalho a
+esses CLIs põe essa marca no começo de cada pedido delegado, e essas sessões descartáveis não aparecem no `--resume` do
+Claude nem nas outras IAs; a marca é achada mesmo depois do `<timestamp>`/`<user_query>` que o Grok CLI 2.x acrescenta);
+e conversa feita numa **pasta excluída** ou subpasta (monitor → opções `C`, `pastas_excluidas` no `config.json`), que
+desde a 0.7.5 vale também para o que nasce nas outras IAs, não só para o que sai do Claude.
+
 Servidores MCP locais (`node.exe`, `wsl.exe`…) abrem sem janela de console (o worker do app abria um terminal para
 cada um a cada abertura).
 

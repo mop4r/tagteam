@@ -208,7 +208,10 @@ seconds, only local files: `config.json`, the state file, `eventos-<PC>.jsonl` a
 Who obeys `config.json`:
 - `sincronizar.py` skips every direction of an AI whose chats are unchecked, and never reads Claude sessions from an
   excluded folder or its subfolders (matched on the Claude project folder name, which loses the difference between a
-  separator and `-`: when in doubt the session is excluded).
+  separator and `-`: when in doubt the session is excluded). Since 0.7.5 one filter (`_fica_de_fora`) runs on every
+  chat in every direction: no message from a person, first request starting with `[orquestrador]` (after the wrappers
+  some CLIs add, such as the Grok CLI 2.x `<timestamp>…</timestamp><user_query>`), or a working folder inside an
+  excluded folder (the chat's own `cwd`, case-insensitive).
 - each hook stamps its last call (`%TEMP%\tagteam\gancho-<ai>.txt`) and does nothing for an unchecked AI.
 - the handoff reads the threshold (or that it is off); the status line too.
 - `instalar.py`: an unchecked AI loses its hook (the other hooks in the same file stay), its Start Menu shortcuts and

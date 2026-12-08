@@ -287,6 +287,43 @@ def _sessoes_do_claude():
             if not config.projeto_excluido(cfg, os.path.basename(os.path.dirname(c)))]
 
 
+MARCA_ORQUESTRADOR = "[orquestrador]"   # 1o pedido das conversas que um orquestrador delega a uma IA pelo CLI
+
+
+_ENVOLTORIO = re.compile(r"\A\s*(?:<(timestamp|context|system[-_a-z]*|environment[-_a-z]*)>.*?</\1>\s*)*"
+                        r"(?:<user_query>\s*)?", re.S | re.I)
+
+
+def _sem_envoltorio(texto):
+    """Texto do pedido sem os blocos que alguns CLIs poem antes dele (Grok 2.x: <timestamp>...</timestamp>
+    <user_query>...)."""
+    return texto[_ENVOLTORIO.match(texto).end():].lstrip()
+
+
+def _pasta_excluida(cwd, cfg=None):
+    """A pasta de trabalho da conversa esta numa das pastas excluidas do config.json (ou numa subpasta)."""
+    if not cwd:
+        return False
+    cfg = cfg if cfg is not None else config.carregar()
+    alvo = os.path.normcase(os.path.abspath(cwd)).rstrip("\\/")
+    for pasta in cfg.get("pastas_excluidas") or []:
+        base = os.path.normcase(os.path.abspath(pasta)).rstrip("\\/")
+        if base and (alvo == base or alvo.startswith(base + os.sep)):
+            return True
+    return False
+
+
+def _fica_de_fora(conv, cfg=None):
+    """Conversa que nao se espelha em nenhum sentido: sem pedido de gente (vazia), delegada por um orquestrador
+    (1o pedido com MARCA_ORQUESTRADOR) ou feita numa pasta excluida. Contada como "vazias" no resumo da rodada."""
+    pedidos = [t for t in conv.turnos if t.papel == "usuario"]
+    if not pedidos:
+        return True
+    if _sem_envoltorio(pedidos[0].texto or "").startswith(MARCA_ORQUESTRADOR):
+        return True
+    return _pasta_excluida(getattr(conv, "cwd", ""), cfg)
+
+
 def _fora_do_filtro(a, sessao):
     """Filtro de sessao do Claude: --sessao, ou o conjunto que acabou de ser exportado (propagacao)."""
     if a.so is not None:
@@ -355,7 +392,7 @@ def _para_um_alvo(a, imp, estado, cont, base, alvo, molde, servidor):
             if _espelho_na_base(conv, sessao, estado, base):
                 cont["c>a espelhos"] += 1
                 continue
-            if not any(t.papel == "usuario" for t in conv.turnos):
+            if _fica_de_fora(conv):
                 cont["c>a vazias"] += 1
                 continue
             rotulo = "c>a atualizadas" if sit else "c>a criadas"
@@ -522,7 +559,7 @@ def para_claude_(a, estado, cont, novas):
                 if tratado:
                     continue
             conv = para_claude.ler_conversa_antigravity(cascade, base)
-            if not any(t.papel == "usuario" for t in conv.turnos):
+            if _fica_de_fora(conv):
                 cont["a>c vazias"] += 1
                 continue
             rotulo = "a>c atualizadas" if rec else "a>c criadas"
@@ -589,7 +626,7 @@ def para_grok(a, estado, cont):
             if _espelho(conv, sessao, estado, "grok"):
                 cont["c>g espelhos"] += 1
                 continue
-            if not any(t.papel == "usuario" for t in conv.turnos):
+            if _fica_de_fora(conv):
                 cont["c>g vazias"] += 1
                 continue
             if no_host and not a.seco:
@@ -679,7 +716,7 @@ def grok_para_claude(a, estado, cont, novas):
             if m is not None and len(conv.turnos) <= m["turnos"]:
                 cont["g>c espelhos"] += 1
                 continue
-            if not any(t.papel == "usuario" for t in conv.turnos):
+            if _fica_de_fora(conv):
                 cont["g>c vazias"] += 1
                 continue
             rotulo = "g>c atualizadas" if rec else "g>c criadas"
@@ -820,7 +857,7 @@ def _um_do_grok_host(ctx, sid):
 
 def _exportar_do_grok_host(ctx, sid, conv, assin, rec):
     a, estado, cont, novas = ctx["a"], ctx["estado"], ctx["cont"], ctx["novas"]
-    if not any(t.papel == "usuario" for t in conv.turnos):
+    if _fica_de_fora(conv):
         cont["g>c vazias"] += 1
         return
     rotulo = "g>c atualizadas" if rec else "g>c criadas"
@@ -896,7 +933,7 @@ def _sessao_para_codex(a, estado, cont, caminho, sessao):
     conv = claude_jsonl.ler_conversa(caminho, sessao)
     motivo = ("automaticas" if conv.entrypoint.startswith("sdk") else
               "espelhos" if _espelho(conv, sessao, estado, "codex") else
-              "vazias" if not any(t.papel == "usuario" for t in conv.turnos) else None)
+              "vazias" if _fica_de_fora(conv) else None)
     if motivo:
         cont["c>x " + motivo] += 1
         return None
@@ -1146,7 +1183,7 @@ def _codex_para_claude_uma(ctx, tid, atual, sessao_origem):
         if tratado:
             return av
     conv = codex.conversa_de_thread(th)
-    if not any(t.papel == "usuario" for t in conv.turnos):
+    if _fica_de_fora(conv):
         vistas[tid] = atual
         cont["x>c vazias"] += 1
         return None
@@ -1243,7 +1280,7 @@ def _para_cursor_cli(a, estado, cont):
             conv = claude_jsonl.ler_conversa(caminho, sessao)
             motivo = ("automaticas" if conv.entrypoint.startswith("sdk") else
                       "espelhos" if _espelho_cursor(conv, sessao, estado, "cli") else
-                      "vazias" if not any(t.papel == "usuario" for t in conv.turnos) else None)
+                      "vazias" if _fica_de_fora(conv) else None)
             if motivo:
                 cont["c>u " + motivo] += 1
                 continue
@@ -1434,7 +1471,7 @@ def _app_fica_de_fora(conv, sessao, estado):
         return "automaticas"
     if _espelho_cursor(conv, sessao, estado, "app"):
         return "espelhos"
-    return None if any(t.papel == "usuario" for t in conv.turnos) else "vazias"
+    return "vazias" if _fica_de_fora(conv) else None
 
 
 def _continuada_no_app(rec, onde, agora_msgs):
@@ -1516,7 +1553,7 @@ def _cursor_exportar(ctx, aid, assin, ler, extra_imp=None):
         cont["u>c apagadas_no_claude"] += 1
         return
     conv = ler()
-    if not any(t.papel == "usuario" for t in conv.turnos):
+    if _fica_de_fora(conv):
         cont["u>c vazias"] += 1
         return
     rotulo = "u>c atualizadas" if rec else "u>c criadas"

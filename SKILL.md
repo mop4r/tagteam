@@ -48,8 +48,8 @@ Codex (app and CLI, sharing `~/.codex`) when one of them hits its usage limit. T
   messages differently). A source that only finished writing a turn (no new text) does not touch the session.
 - A copy deleted at the destination does not come back (only with `--forcar`). Automated Claude sessions (`claude -p`,
   SDK) are skipped.
-- An AI unchecked in `config.json` is skipped by the sync and its hook does nothing; sessions from an excluded folder
-  (and its subfolders) never leave Claude.
+- An AI unchecked in `config.json` is skipped by the sync and its hook does nothing; chats from an excluded folder
+  (and its subfolders) and chats whose first request starts with `[orquestrador]` are mirrored in no direction.
 
 ## When continuing a conversation from another AI
 Look for the final "## Handoff to …" message and follow its *Next step*. If there is none, first write those five lines
