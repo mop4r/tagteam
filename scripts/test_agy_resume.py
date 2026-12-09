@@ -170,6 +170,11 @@ class AgyResumeTests(unittest.TestCase):
             )
             self.assertEqual([i.conversation_id for i in found], ["11111111-1111-1111-1111-111111111111"])
 
+    def test_format_relative_time_handles_unrepresentable_local_date(self) -> None:
+        now = datetime(2026, 12, 9, tzinfo=timezone(timedelta(hours=-3)))
+        stamp = agy_resume.parse_timestamp("0001-01-01 00:00:00+00:00")
+        self.assertEqual(agy_resume.format_relative_time(stamp, now), "data incerta")
+
     def test_format_relative_time_uses_injected_clock(self) -> None:
         tz = timezone(timedelta(hours=-3))
         now = datetime(2026, 11, 24, 16, 10, 0, tzinfo=tz)
@@ -278,7 +283,7 @@ class AgyResumeTests(unittest.TestCase):
             preview="preview",
             step_count=4,
             last_modified=now - timedelta(minutes=2),
-            workspaces=(agy_resume.normalize_win_path(r"C:\Users\Jane Doe\workspace"),),
+            workspaces=(agy_resume.normalize_win_path(r"C:\Users\Jane Doe\other-project"),),
         )
 
         sizes = [(100, 20), (160, 40)]

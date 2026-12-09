@@ -197,6 +197,8 @@ def load_conversations(base_dir: Path) -> list[ConversationItem]:
         ann_title = read_annotation_title(annotations_dir, cid)
         clean_title = ann_title or sanitize_text(str(title or ""), MAX_TITLE_CHARS)
         clean_preview = sanitize_text(str(preview or ""), MAX_PREVIEW_CHARS)
+        if any(text.startswith("[orquestrador]") for text in (clean_title, clean_preview)):
+            continue
         if not clean_title:
             clean_title = clean_preview or cid
         try:
@@ -245,7 +247,10 @@ def filter_conversations(
 def format_relative_time(dt: datetime, now: datetime) -> str:
     """Formata data relativa curta em pt-BR a partir de um relógio injetado."""
     local_tz = now.tzinfo or timezone.utc
-    dt_local = dt.astimezone(local_tz)
+    try:
+        dt_local = dt.astimezone(local_tz)
+    except OverflowError:
+        return "data incerta"
     delta_s = int((now - dt_local).total_seconds())
     if delta_s < 60:
         return "agora"
@@ -564,12 +569,7 @@ def render_picker(
         for offset, item in enumerate(visible):
             idx = scroll + offset
             is_sel = idx == selected
-            when = format_relative_time(item.last_modified, now)
-            steps = f"{item.step_count}p"
-            ws_suffix = ""
-            if show_all and item.workspaces:
-                ws_suffix = f"  [{shorten_path(item.workspaces[0], home)}]"
-            meta = f"{when} · {steps}{ws_suffix}"
+            meta = format_relative_time(item.last_modified, now)
             prefix = "❯ " if is_sel else "  "
             prefix_w = display_width(prefix)
             meta_w = display_width(meta)
@@ -615,7 +615,7 @@ def run_interactive_picker(
     use_real_console = stream is None and read_event_fn is None
     orig_out, orig_in = configure_windows_console() if use_real_console else (None, None)
 
-    show_all = False
+    show_all = True
     query = ""
     selected = 0
     scroll = 0
