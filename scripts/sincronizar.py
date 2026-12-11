@@ -1094,7 +1094,7 @@ def codex_para_claude(a, estado, cont, novas, srv):
         if not ID_RE.match(tid) or (a.codex and tid != a.codex) or a.sessao or a.cascade or a.grok or a.cursor:
             continue
         try:
-            sessao = _codex_para_claude_uma(ctx, tid, resumo.get("updatedAt"), origem.get(tid))
+            sessao = _codex_para_claude_uma(ctx, tid, codex.carimbo(resumo), origem.get(tid))
             if sessao:
                 novas.add(sessao)
         except (OSError, ValueError, codex.ErroCodex) as e:

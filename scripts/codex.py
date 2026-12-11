@@ -190,6 +190,18 @@ def listar(srv):
     return saida
 
 
+def carimbo(resumo):
+    """Marca de mudanca da conversa: updatedAt + tamanho do rollout. Com o app aberto o Codex anexa turnos sem subir
+    updatedAt (nem o mtime do arquivo); so o tamanho anda. Caminho ruim ou sumido = so o updatedAt."""
+    caminho, tam = resumo.get("path"), ""
+    if isinstance(caminho, str) and 0 < len(caminho) < 4096:
+        try:
+            tam = os.path.getsize(caminho)
+        except OSError:
+            tam = ""
+    return f"{resumo.get('updatedAt')}:{tam}"
+
+
 def de_gente(t):
     """Fora subagente (source em JSON, threadSource 'subagent', parentThreadId) e conversa efemera."""
     fonte = t.get("source")

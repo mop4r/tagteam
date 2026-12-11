@@ -538,5 +538,32 @@ class TestAlinharDatasCodex(unittest.TestCase):
         self.assertEqual(rows["t3"][1], 1795733275)                                        # nao listada: intocada
 
 
+
+class TestCarimboCodex(unittest.TestCase):
+    """O Codex nao sobe updatedAt ao anexar turnos com o app aberto: o carimbo tambem leva o tamanho do rollout."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.rollout = os.path.join(self.dir, "rollout.jsonl")
+        with open(self.rollout, "w", encoding="utf-8") as f:
+            f.write("{}\n")
+
+    def test_turno_novo_com_updated_at_parado_muda_o_carimbo(self):
+        resumo = {"updatedAt": T0, "path": self.rollout}
+        antes = codex.carimbo(resumo)
+        with open(self.rollout, "a", encoding="utf-8") as f:
+            f.write('{"turno": 2}\n')
+        self.assertNotEqual(antes, codex.carimbo(resumo))
+
+    def test_sem_mudanca_carimbo_igual(self):
+        resumo = {"updatedAt": T0, "path": self.rollout}
+        self.assertEqual(codex.carimbo(resumo), codex.carimbo(dict(resumo)))
+
+    def test_sem_arquivo_ou_caminho_invalido_fica_so_o_updated_at(self):
+        for p in (None, 123, os.path.join(self.dir, "nao-existe.jsonl")):
+            self.assertEqual(codex.carimbo({"updatedAt": T0, "path": p}), f"{T0}:")
+
+
 if __name__ == "__main__":
     unittest.main()
