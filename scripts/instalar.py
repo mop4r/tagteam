@@ -428,7 +428,7 @@ def copiar_grok_resume(seco, mudou):
 
 ATALHOS = {"antigravity": ("Agy CLI.lnk", "Agy CLI --resume.lnk"), "grok": ("Grok.lnk", "Grok --resume.lnk"),
            "codex": ("Codex.lnk", "Codex --resume.lnk"), "cursor": ("Cursor CLI.lnk", "Cursor CLI --resume.lnk"),
-           "tagteam": ("TagTeam.lnk",)}
+           "tagteam": ("TagTeam.lnk",), "claude": ("Claude Code.lnk", "Claude Code --resume.lnk")}
 
 
 # caminho completo: o atalho guarda o alvo ja resolvido, e com so "powershell.exe" a comparacao do atalho.ps1 nunca
@@ -443,7 +443,7 @@ def _livre(flag):
 
 
 def _quer_atalhos(ia):
-    return CFG["atalhos"] and (ia == "tagteam" or cfgmod.ligada(CFG, ia))
+    return CFG["atalhos"] and (ia in ("tagteam", "claude") or cfgmod.ligada(CFG, ia))
 
 
 def remover_atalhos(ia, seco, mudou):
@@ -485,12 +485,36 @@ def gravar_atalhos(comandos, icone, seco, mudou, ia):
             mudou.append(os.path.join(MENU, nome))
 
 
+def _python_exe():
+    python = os.path.join(os.path.dirname(sys.executable), "python.exe")
+    return python if os.path.exists(python) else sys.executable
+
+
+def comandos_contas(ia, nome):
+    """Atalhos '<nome>' e '<nome> --resume' pelo seletor de contas (contas.py): mostra cada conta logada com o nome e
+    a cota e abre o CLI na escolhida; todas veem as mesmas conversas."""
+    base = f"& '{_python_exe()}' -I '{os.path.join(AQUI, 'contas.py')}' {ia}"
+    return {f"{nome}.lnk": base, f"{nome} --resume.lnk": f"{base} --resume"}
+
+
+def criar_atalhos_claude(seco, mudou):
+    """Menu Iniciar: 'Claude Code' e 'Claude Code --resume', pelo seletor de contas."""
+    import contas
+    exe = contas._claude_exe()
+    if not exe or not os.path.isdir(MENU):
+        return
+    gravar_atalhos(comandos_contas("claude", "Claude Code"), exe + ",0", seco, mudou, "claude")
+
+
+def passo_atalhos_claude(seco, mudou):
+    criar_atalhos_claude(seco, mudou)
+
+
 def criar_atalho_tagteam(seco, mudou):
     """Menu Iniciar: 'TagTeam' abre o monitor (tagteam.py) no terminal."""
     if not os.path.isdir(MENU):
         return
-    python = os.path.join(os.path.dirname(sys.executable), "python.exe")
-    python = python if os.path.exists(python) else sys.executable
+    python = _python_exe()
     gravar_atalhos({"TagTeam.lnk": f"& '{python}' -I '{os.path.join(AQUI, 'tagteam.py')}'"}, python + ",0", seco, mudou,
                    "tagteam")
 
@@ -638,9 +662,7 @@ def criar_atalhos_codex(seco, mudou):
     exe = _codex_exe()
     if not exe or not os.path.isdir(MENU):
         return
-    livre = _livre("--dangerously-bypass-approvals-and-sandbox")
-    comandos = {"Codex.lnk": f"& '{exe}'{livre}",
-                "Codex --resume.lnk": f"& '{exe}' resume --all{livre}"}
+    comandos = comandos_contas("codex", "Codex")    # seletor de contas; ele poe resume --all e a flag sem aprovacao
     gravar_atalhos(comandos, (ICONE_CODEX if os.path.isfile(ICONE_CODEX) else exe) + ",0", seco, mudou, "codex")
 
 
@@ -1238,6 +1260,7 @@ def passo_atualizar_clis(seco, mudou, agora=None, rodar=None):
 # (ia, titulo, funcao), na ordem em que rodam. ia "tagteam" = do proprio TagTeam.
 PASSOS = (
     ("claude", "Hooks e status line do Claude Code", passo_claude),
+    ("claude", "Atalhos do Claude Code (seletor de contas)", passo_atalhos_claude),
     ("antigravity", "CLI agy (instalador oficial)", passo_cli_agy),
     ("antigravity", "Atalhos do Antigravity", passo_atalhos_agy),
     ("antigravity", "Ambiente do Claude no Antigravity", passo_ambiente_antigravity),
@@ -1256,6 +1279,7 @@ PASSOS = (
 )
 TITULOS_EN = {
     "Hooks e status line do Claude Code": "Claude Code hooks and status line",
+    "Atalhos do Claude Code (seletor de contas)": "Claude Code shortcuts (account picker)",
     "CLI agy (instalador oficial)": "agy CLI (official installer)",
     "Atalhos do Antigravity": "Antigravity shortcuts",
     "Ambiente do Claude no Antigravity": "Claude environment in Antigravity",

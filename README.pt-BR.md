@@ -37,6 +37,7 @@ vai parar **escreve uma passagem de cinco linhas** para a próxima saber exatame
 - 🤝 **Passagem automática** a 95% do limite do Claude (ou da cota do Gemini).
 - 🧠 **O mesmo cérebro:** Gemini e Grok leem o seu `~/.claude/CLAUDE.md`, as skills, os plugins do Claude e os servidores MCP, por referência; o Codex recebe um bloco no `AGENTS.md`, uma junção por skill, os plugins do Claude e os mesmos MCP; o Grok Build já lê sozinho as skills, o `CLAUDE.md` e os plugins do Claude, e o TagTeam acrescenta os MCP e o hook.
 - 🛡️ **Linhagem única sem perder trabalho:** revezar a mesma conversa entre as IAs faz *fast-forward* no mesmo fio sem duplicar; quando duas IAs continuam ao mesmo tempo, os turnos novos das duas entram na mesma sessão do Claude (sem fork, sem perder nada). Espelho nunca volta.
+- 👥 **Várias contas, as mesmas conversas:** os atalhos "Claude Code" e "Codex" abrem um seletor com cada conta logada (e-mail, plano e uso de 5 h e da semana), já marcando a de mais folga, e "+ nova conta" para logar outra. Cada conta tem o próprio login (`~/.claude-<n>`, `~/.codex-<n>`); conversas, configuração, skills, plugins e hooks apontam para a pasta principal, então o chat novo e o `--resume` mostram o mesmo histórico em todas.
 - 💻 **Vários PCs:** caminhos de outra máquina são trocados pelos desta; o estado é por PC.
 - 🪶 **Zero dependências** e 🔒 **tudo local**, sem telemetria.
 

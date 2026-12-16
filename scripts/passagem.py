@@ -29,8 +29,15 @@ def _pasta():
     return gancho.PASTA
 
 
-def arquivo_uso_claude():
-    return os.path.join(_pasta(), "uso-claude.json")
+CONTA_EXTRA_RE = re.compile(r"^\.claude-(\d{1,2})$")
+
+
+def arquivo_uso_claude(env=None):
+    """Uso da conta que esta rodando: a principal em uso-claude.json (o que os outros leem); conta extra do seletor
+    (CLAUDE_CONFIG_DIR=~/.claude-<n>, contas.py) em uso-claude-<n>.json, para nao trocar o uso da principal."""
+    pasta = (os.environ if env is None else env).get("CLAUDE_CONFIG_DIR") or ""
+    m = CONTA_EXTRA_RE.match(os.path.basename(os.path.normpath(pasta))) if pasta else None
+    return os.path.join(_pasta(), f"uso-claude-{m.group(1)}.json" if m else "uso-claude.json")
 
 
 def pedido(destino, pct, janela):

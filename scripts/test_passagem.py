@@ -128,5 +128,16 @@ class TestStatusline(Base):
         self.assertEqual(statusline.linha({}), "")
 
 
+class TestUsoPorConta(unittest.TestCase):
+    def test_principal_e_contas_extras_em_arquivos_separados(self):
+        nome = lambda env: os.path.basename(passagem.arquivo_uso_claude(env))
+        self.assertEqual(nome({}), "uso-claude.json")
+        self.assertEqual(nome({"CLAUDE_CONFIG_DIR": os.path.join("C:\\", "u", ".claude")}), "uso-claude.json")
+        self.assertEqual(nome({"CLAUDE_CONFIG_DIR": os.path.join("C:\\", "u", ".claude-2")}), "uso-claude-2.json")
+        self.assertEqual(nome({"CLAUDE_CONFIG_DIR": os.path.join("C:\\", "u", ".claude-2") + os.sep}),
+                         "uso-claude-2.json")
+        self.assertEqual(nome({"CLAUDE_CONFIG_DIR": os.path.join("C:\\", "u", "outra")}), "uso-claude.json")
+
+
 if __name__ == "__main__":
     unittest.main()
