@@ -294,5 +294,22 @@ class TestAmbienteEComando(unittest.TestCase):
             contas._claude_exe = antigo
 
 
+class TestLinha(unittest.TestCase):
+    def test_hora_hoje_e_data_em_outro_dia(self):
+        from datetime import datetime
+        agora = datetime(2026, 12, 16, 10, 0).timestamp()
+        c = {"nome": "a@b", "plano": "team", "logada": True,
+             "cota": {"5h": (40.0, datetime(2026, 12, 16, 13, 5).timestamp()),
+                      "7d": (91.0, datetime(2026, 12, 18, 7, 59).timestamp())}}
+        linha = contas.linhas_conta(c, cores=False, agora=agora)
+        self.assertIn(" 40% 13:05", linha)
+        self.assertIn(" 91% 18/12 07:59", linha)
+
+    def test_sem_login_e_sem_cota(self):
+        self.assertIn(contas._t("entrar"), contas.linhas_conta({"nome": None, "plano": None, "logada": False}, False))
+        self.assertIn(contas._t("sem_cota"),
+                      contas.linhas_conta({"nome": "a", "plano": None, "logada": True, "cota": None}, False))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -547,24 +547,24 @@ def nova_conta(ia, livre):
 
 
 # ---------------------------------------------------------------- tela
-def _quando(epoch):
+def _quando(epoch, agora):
     if not epoch:
         return ""
     d = datetime.fromtimestamp(epoch)
-    return d.strftime("%H:%M") if d.date() == datetime.now().date() else d.strftime("%d/%m %H:%M")
+    return d.strftime("%H:%M") if d.date() == datetime.fromtimestamp(agora).date() else d.strftime("%d/%m %H:%M")
 
 
-def _pct(par, cores=True):
+def _pct(par, agora, cores=True):
     if not par:
         return "   ?", ""
     pct, renova = par
     texto = f"{pct:3.0f}%"
     if cores:
         texto = tela.cor(texto, "vermelho" if pct >= 90 else "amarelo" if pct >= 70 else "verde")
-    return texto, _quando(renova)
+    return texto, _quando(renova, agora)
 
 
-def linhas_conta(c, cores=True):
+def linhas_conta(c, cores=True, agora=None):
     nome = c["nome"] or (_t("sem_login") if not c["logada"] else _t("sem_email"))
     plano = c["plano"] or ""
     if not c["logada"]:
@@ -572,8 +572,9 @@ def linhas_conta(c, cores=True):
     cota = c.get("cota") or {}
     if not cota:
         return f"{nome:<34} {plano:<8} " + (tela.cor(_t("sem_cota"), "fraco") if cores else _t("sem_cota"))
-    p5, r5 = _pct(cota.get("5h"), cores)
-    p7, r7 = _pct(cota.get("7d"), cores)
+    agora = time.time() if agora is None else agora
+    p5, r5 = _pct(cota.get("5h"), agora, cores)
+    p7, r7 = _pct(cota.get("7d"), agora, cores)
     fraco = (lambda t: tela.cor(t, "fraco")) if cores else (lambda t: t)
     return f"{nome:<34} {plano:<8} 5 h {p5} {fraco(f'{r5:<11}')}  {_t('semana')} {p7} {fraco(r7)}"
 
