@@ -252,6 +252,12 @@ def _ler_cauda(caminho):
     return bruto, pai, cwd, n_msgs
 
 
+def _linha(obj):
+    """Linha do .jsonl compacta, como o Claude Code grava: o --resume dele so le a data de "timestamp":"...", e com
+    espaco a conversa continuada em outra IA aparecia com a data da ultima mensagem escrita pelo proprio Claude."""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def acrescentar_turnos(caminho, sessao, novos_turnos, versao, origem="antigravity", marca_esperada=None):
     """Acrescenta turnos novos ao fim de um .jsonl existente (fast-forward), preservando intacto tudo o que ja havia.
     Confere a marca do arquivo antes da troca (evita corrida se o Claude gravou no meio). Devolve (tamanho, mtime) ou None."""
@@ -270,7 +276,7 @@ def acrescentar_turnos(caminho, sessao, novos_turnos, versao, origem="antigravit
     if ultimo_u is not None:
         novas.append({"type": "last-prompt", "lastPrompt": ultimo_u[:200], "leafUuid": folha, "sessionId": sessao})
     prefixo = bruto if bruto.endswith(b"\n") else bruto + b"\n"
-    extra = "".join(json.dumps(linha, ensure_ascii=False) + "\n" for linha in novas).encode("utf-8")
+    extra = "".join(_linha(linha) for linha in novas).encode("utf-8")
     tmp = caminho + ".novo"
     with open(tmp, "wb") as f:
         f.write(prefixo)
@@ -296,7 +302,7 @@ def gravar_sessao(conv, sessao, pasta, cwd, versao, origem="antigravity"):
     tmp = destino + ".novo"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         for linha in linhas_sessao(conv, sessao, cwd, versao, origem):
-            f.write(json.dumps(linha, ensure_ascii=False) + "\n")
+            f.write(_linha(linha))
     os.replace(tmp, destino)
     datas = [t.quando.timestamp() for t in conv.turnos if getattr(t, "quando", None)]
     if datas and 946684800 <= max(datas) <= 4102444800:
