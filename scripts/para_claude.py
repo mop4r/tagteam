@@ -258,6 +258,22 @@ def _linha(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
+def _titulos(bruto):
+    """Ultima linha de titulo de cada tipo (ai-title, custom-title) do .jsonl. O seletor do Claude so procura o titulo
+    no comeco e no fim do arquivo: quem acrescenta turnos precisa repeti-lo depois deles, como o proprio Claude faz."""
+    achados = {}
+    for linha in bruto.split(b"\n"):
+        if b'-title"' not in linha:
+            continue
+        try:
+            o = json.loads(linha)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if isinstance(o, dict) and o.get("type") in ("ai-title", "custom-title"):
+            achados[o["type"]] = o
+    return [achados[tipo] for tipo in ("ai-title", "custom-title") if tipo in achados]
+
+
 def acrescentar_turnos(caminho, sessao, novos_turnos, versao, origem="antigravity", marca_esperada=None):
     """Acrescenta turnos novos ao fim de um .jsonl existente (fast-forward), preservando intacto tudo o que ja havia.
     Confere a marca do arquivo antes da troca (evita corrida se o Claude gravou no meio). Devolve (tamanho, mtime) ou None."""
@@ -275,6 +291,7 @@ def acrescentar_turnos(caminho, sessao, novos_turnos, versao, origem="antigravit
     ultimo_u = next((t.texto for t in reversed(novos_turnos) if t.papel == "usuario"), None)
     if ultimo_u is not None:
         novas.append({"type": "last-prompt", "lastPrompt": ultimo_u[:200], "leafUuid": folha, "sessionId": sessao})
+    novas += _titulos(bruto)
     prefixo = bruto if bruto.endswith(b"\n") else bruto + b"\n"
     extra = "".join(_linha(linha) for linha in novas).encode("utf-8")
     tmp = caminho + ".novo"
