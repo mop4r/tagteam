@@ -1,6 +1,5 @@
 """Copia antiga (ja substituida por versao nova) continuada na outra IA: os turnos novos entram uma vez so no fim da
 conversa original do Claude, na pasta onde ela esta. Antes cada rodada reanexava tudo desde a importacao (21/12/2026)."""
-import collections
 import os
 import shutil
 import tempfile
