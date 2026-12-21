@@ -131,10 +131,6 @@ class TestGravarNaPastaOndeEsta(unittest.TestCase):
         self.assertEqual(len(claude_jsonl.ler_conversa(destino, "s1").turnos), 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestTravaContraRepetido(unittest.TestCase):
     """Rodada que cai entre gravar a conversa e gravar o cursor: a seguinte manda os mesmos turnos de novo."""
 
@@ -160,8 +156,7 @@ class TestTravaContraRepetido(unittest.TestCase):
 
 
 class TestCodexSemCursor(TestCopiaAntigaCodex):
-    def test_versao_antiga_continuada_no_codex_entra_no_fim_da_original(self):
-        pass
+    test_versao_antiga_continuada_no_codex_entra_no_fim_da_original = None
 
     def test_sem_cursor_pergunta_nova_antes_de_um_continue_repetido_nao_se_perde(self):
         estado = sincronizar.ler_estado()
@@ -216,3 +211,6 @@ class TestTravaCasosDeBorda(unittest.TestCase):
         self.assertEqual(self.avancar([Turno("usuario", "continue", a), Turno("assistente", "r1", a)]), "avancou")
         self.assertEqual(self.avancar([Turno("usuario", "continue", b), Turno("assistente", "r2", b)]), "avancou")
         self.assertEqual(self.textos()[-4:], ["continue", "r1", "continue", "r2"])
+
+if __name__ == "__main__":
+    unittest.main()
