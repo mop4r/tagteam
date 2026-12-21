@@ -21,7 +21,7 @@ import saude  # noqa: E402
 import tela  # noqa: E402
 from tela import cor  # noqa: E402
 
-VERSAO = "0.7.12"
+VERSAO = "0.7.13"
 SKILL = os.path.dirname(AQUI)
 ATUALIZA_S = 2.0
 PRAZO_SIMULAR_S = 600
