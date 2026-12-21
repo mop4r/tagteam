@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contas  # noqa: E402
@@ -103,7 +104,7 @@ class TestSugerida(unittest.TestCase):
 class TestCotaClaude(ComHome):
     def _cred(self, expira_ms):
         _escrever(os.path.join(self.home, ".claude", ".credentials.json"),
-                  json.dumps({"claudeAiOauth": {"accessToken": "tok", "expiresAt": expira_ms}}))
+                  json.dumps({"claudeAiOauth": {"accessToken": "tok", "refreshToken": "r", "expiresAt": expira_ms}}))
 
     def test_le_cinco_horas_e_semana(self):
         self._cred((time.time() + 3600) * 1000)
@@ -128,12 +129,61 @@ class TestCotaClaude(ComHome):
         self.assertEqual(visto["auth"], "Bearer tok")
         self.assertEqual(visto["timeout"], contas.PRAZO_COTA_S)
 
-    def test_token_vencido_nao_chama_a_rede(self):
+    def test_token_vencido_sem_renovacao_nao_chama_a_rede(self):
         self._cred((time.time() - 10) * 1000)
+        chamadas = []
 
         def abrir(*a, **k):
             raise AssertionError("nao devia chamar")
-        self.assertIsNone(contas.cota_claude(os.path.join(self.home, ".claude"), abrir=abrir))
+        # o CLI tentou e nao renovou (sem rede, login revogado): continua vencido, sem cota
+        self.assertIsNone(contas.cota_claude(os.path.join(self.home, ".claude"), abrir=abrir,
+                                             renovar=lambda p: chamadas.append(p)))
+        self.assertEqual(chamadas, [os.path.join(self.home, ".claude")])
+
+    def test_token_vencido_e_renovado_pelo_cli_mostra_a_cota(self):
+        # conta parada ha dias: o token venceu e so o Claude Code renova (girando o refresh token);
+        # a cota tem de aparecer sem precisar abrir a conta antes
+        self._cred((time.time() - 3600 * 60) * 1000)
+        pasta = os.path.join(self.home, ".claude")
+
+        def renovar(p):
+            _escrever(os.path.join(p, ".credentials.json"),
+                      json.dumps({"claudeAiOauth": {"accessToken": "novo", "expiresAt": (time.time() + 3600) * 1000}}))
+        visto = {}
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def abrir(pedido, timeout):
+            visto["auth"] = pedido.get_header("Authorization")
+            return Resp(json.dumps({"five_hour": {"utilization": 3.0}, "seven_day": {"utilization": 7.0}}).encode())
+        r = contas.cota_claude(pasta, abrir=abrir, renovar=renovar)
+        self.assertEqual((r["5h"][0], r["7d"][0]), (3.0, 7.0))
+        self.assertEqual(visto["auth"], "Bearer novo")
+
+    def test_renovacao_roda_o_cli_sem_modelo_sem_conversa_e_com_prazo(self):
+        visto = {}
+
+        def rodar(cmd, **k):
+            visto["cmd"], visto["k"] = cmd, k
+        pasta = os.path.join(self.home, ".claude-2")
+        with mock.patch.object(contas, "_claude_exe", return_value="claude.exe"), \
+                mock.patch.object(contas.subprocess, "run", side_effect=rodar):
+            self.assertTrue(contas._renovar_login_claude(pasta, home=self.home))
+        self.assertEqual(visto["cmd"][:3], ["claude.exe", "-p", "/usage"])
+        self.assertIn("--no-session-persistence", visto["cmd"])
+        self.assertEqual(visto["k"]["env"]["CLAUDE_CONFIG_DIR"], pasta)
+        self.assertEqual(visto["k"]["timeout"], contas.PRAZO_RENOVAR_S)
+
+    def test_renovacao_que_estoura_o_prazo_nao_quebra(self):
+        with mock.patch.object(contas, "_claude_exe", return_value="claude.exe"), \
+                mock.patch.object(contas.subprocess, "run",
+                                  side_effect=contas.subprocess.TimeoutExpired("claude", 1)):
+            self.assertFalse(contas._renovar_login_claude(os.path.join(self.home, ".claude"), home=self.home))
 
     def test_erro_de_rede_vira_none(self):
         self._cred((time.time() + 3600) * 1000)

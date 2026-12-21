@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -39,6 +40,7 @@ PRINCIPAL = {"claude": ".claude", "codex": ".codex"}
 TITULO = {"claude": "Claude Code", "codex": "Codex"}
 MAX_ARQUIVO = 4 * 1024 * 1024
 PRAZO_COTA_S = 20
+PRAZO_RENOVAR_S = 60
 URL_USO_CLAUDE = "https://api.anthropic.com/api/oauth/usage"
 IDIOMA = tela.idioma_do_sistema()
 TEXTOS = {
@@ -171,12 +173,36 @@ def _epoch(texto):
         return None
 
 
-def cota_claude(pasta, agora=None, abrir=urllib.request.urlopen):
-    """{"5h": (pct, renova), "7d": (pct, renova)} pelo endpoint de uso do login da conta; None se nao der (sem login,
-    token vencido: o Claude renova ao abrir)."""
+def _ler_token_claude(pasta):
     cred = (_ler_json(os.path.join(pasta, ".credentials.json"), {}) or {}).get("claudeAiOauth") or {}
-    token, expira = cred.get("accessToken"), cred.get("expiresAt") or 0
-    if not token or expira / 1000 <= (agora or time.time()) + 60:
+    return cred.get("accessToken"), (cred.get("expiresAt") or 0) / 1000, bool(cred.get("refreshToken"))
+
+
+def _renovar_login_claude(pasta, home=HOME):
+    """Faz o proprio Claude Code renovar o login vencido da conta: "/usage" em modo -p nao chama modelo, nao grava
+    conversa e roda sem os ganchos do usuario. A renovacao gira o refresh token, entao quem grava e o CLI (dono da
+    trava e do formato), nunca este script."""
+    exe = _claude_exe()
+    if not exe:
+        return False
+    try:
+        subprocess.run([exe, "-p", "/usage", "--no-session-persistence", "--setting-sources", "project"],
+                       env=ambiente("claude", pasta, home), cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=PRAZO_RENOVAR_S,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False  # cota e informativa: sem renovar, a conta aparece como "cota indisponivel"
+
+
+def cota_claude(pasta, agora=None, abrir=urllib.request.urlopen, renovar=_renovar_login_claude):
+    """{"5h": (pct, renova), "7d": (pct, renova)} pelo endpoint de uso do login da conta; None se nao der (sem login,
+    sem rede). Token vencido (conta parada ha dias) e renovado antes pelo proprio Claude Code."""
+    token, expira, tem_refresh = _ler_token_claude(pasta)
+    if token and tem_refresh and expira <= (agora or time.time()) + 60:
+        renovar(pasta)
+        token, expira, _ = _ler_token_claude(pasta)
+    if not token or expira <= (agora or time.time()) + 60:
         return None
     pedido = urllib.request.Request(URL_USO_CLAUDE, headers={
         "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": "tagteam"})
@@ -216,7 +242,7 @@ def ler_cotas(lista):
     for f in fios:
         f.start()
     for f in fios:
-        f.join(PRAZO_COTA_S + 15)
+        f.join(PRAZO_RENOVAR_S + PRAZO_COTA_S + 15)
     for c in lista:
         c.setdefault("cota", None)
     return lista
