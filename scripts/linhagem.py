@@ -46,6 +46,29 @@ def tem_conteudo(turnos):
     return any(getattr(t, "texto", "").strip() for t in turnos)
 
 
+def _chave(t):
+    q = getattr(t, "quando", None)
+    return (t.papel, " ".join((t.texto or "").split()), int(q.timestamp())) if q else None
+
+
+def _sem_os_que_ja_estao(caminho, sessao, novos):
+    """Tira as trocas (pergunta e respostas dela) que ja estao na sessao com a mesma hora e o mesmo texto: rodada que
+    caiu entre gravar a sessao e gravar o cursor, cursor perdido, copia antiga sem cursor. Texto igual em outra hora
+    ("continue") entra normal. Turno sem hora nunca e tirado."""
+    ja = {_chave(t) for t in claude_jsonl.ler_conversa(caminho, sessao).turnos} - {None}
+    if not ja:
+        return novos
+    trocas, saida = [], []
+    for t in novos:
+        if t.papel == "usuario" or not trocas:
+            trocas.append([])
+        trocas[-1].append(t)
+    for troca in trocas:
+        if _chave(troca[0]) not in ja:
+            saida.extend(troca)
+    return saida
+
+
 def tentar_avancar_claude(sessao_origem, turnos_base, marca_base, novos_turnos, origem, versao_cc, caminho=None):
     """Tenta fast-forward dos turnos novos sobre a sessao do Claude de origem.
 
@@ -62,6 +85,9 @@ def tentar_avancar_claude(sessao_origem, turnos_base, marca_base, novos_turnos, 
     caminho = caminho or para_claude.achar_sessao(sessao_origem)
     if caminho is None or not os.path.isfile(caminho):
         return "divergiu", None
+    novos_turnos = _sem_os_que_ja_estao(caminho, sessao_origem, novos_turnos)
+    if not tem_conteudo(novos_turnos):
+        return "sem_novos", None
     nova_marca = para_claude.acrescentar_turnos(caminho, sessao_origem, novos_turnos, versao_cc, origem,
                                                 marca_esperada=marca_arquivo(caminho))
     if nova_marca is None:

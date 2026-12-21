@@ -313,7 +313,12 @@ def acrescentar_turnos(caminho, sessao, novos_turnos, versao, origem="antigravit
 
 
 def gravar_sessao(conv, sessao, pasta, cwd, versao, origem="antigravity"):
-    """Grava <pasta>/<sessao>.jsonl de uma vez (temporario + troca)."""
+    """Grava <pasta>/<sessao>.jsonl de uma vez (temporario + troca). Sessao que ja existe em outra pasta de projeto
+    (movida a mao, ou de um cwd diferente) e regravada onde esta: nunca uma segunda copia na pasta do cwd."""
+    existente = None if os.path.isfile(os.path.join(pasta, sessao + ".jsonl")) else \
+        achar_sessao(sessao, os.path.dirname(os.path.abspath(pasta)))
+    if existente:
+        pasta = os.path.dirname(existente)
     os.makedirs(pasta, exist_ok=True)
     destino = os.path.join(pasta, sessao + ".jsonl")
     tmp = destino + ".novo"

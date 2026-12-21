@@ -395,9 +395,11 @@ class TestDecisoes(unittest.TestCase):
         with mock.patch.object(codex, "listar", return_value={tid: {"updatedAt": 5}}), \
                 mock.patch.object(codex, "ler", return_value=th):
             sincronizar.codex_para_claude(args(), estado, cont, novas, srv=srv)
-        sessao = estado["exportadas_codex"][tid]["sessao"]
-        conv = claude_jsonl.ler_conversa(sincronizar.para_claude.achar_sessao(sessao), sessao)
-        self.assertEqual(conv.titulo, "[Codex] Titulo do Claude")
+        # the old continued version joins the end of the original conversation, it does not become another one
+        self.assertNotIn(tid, estado["exportadas_codex"])
+        conv = claude_jsonl.ler_conversa(self.caminho, self.sessao)
+        self.assertEqual([t.texto for t in conv.turnos][-2:], ["continuei", "ok"])
+        self.assertEqual(novas, {self.sessao})
         srv.chamar.assert_called_once_with("thread/name/set", {"threadId": tid, "name": "Titulo do Claude"})
 
 

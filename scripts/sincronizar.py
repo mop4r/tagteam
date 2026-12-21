@@ -129,6 +129,10 @@ def ler_estado():
                                           lambda _k, v: _entrada_valida(v, "id") and isinstance(v.get("mensagens"), int)),
         "vistas_cursor_host": _filtrar(d, "vistas_cursor_host", lambda k, v: ID_RE.match(str(k)) and isinstance(v, str)),
         "vistas_grok_host": _filtrar(d, "vistas_grok_host", lambda k, v: ID_RE.match(str(k)) and isinstance(v, str)),
+        # copia ja substituida por versao nova que ainda pode andar na outra IA: "<alvo>:<id>" -> ate onde ja entrou
+        # no Claude. O cursor e por copia, nunca pelo registro da sessao (que e o da versao atual).
+        "copias_antigas": _filtrar(d, "copias_antigas", lambda k, v: (
+            isinstance(v, dict) and ID_RE.match(str(v.get("sessao", ""))) and ":" in str(k))),
     }
 
 
@@ -404,6 +408,9 @@ def _para_um_alvo(a, imp, estado, cont, base, alvo, molde, servidor):
                     linhagem.arquivar_substituida(PASTA_ESTADO, alvo, anterior["cascade"],
                                                   os.path.join(base, "conversations", anterior["cascade"] + ".db"))
                 novo = importar(conv, molde, marca, servidor, anterior, base, manter)
+                if manter and novo["cascade"] != anterior["cascade"]:
+                    _semear_copia_antiga(estado, alvo, anterior["cascade"], sessao, {
+                        k: anterior[k] for k in ("ultimo_idx_sync", "assin_sync", "passos_sync") if k in anterior})
                 if nativa and not manter:
                     estado["exportadas"].pop(anterior["cascade"], None)
                 imp[sessao] = {"cascade": novo["cascade"], "versao": novo["versao"],
@@ -472,8 +479,18 @@ def exportar(conv, cascade, total, rec, versao_cc, forcar):
             "marca_claude": list(linhagem.marca_arquivo(destino))}
 
 
-def _aplicar_fast_forward(ctx, alvo_imp, sessao_origem, novos, origem, base_sync, rotulo_prefix):
-    """Helper comum de fast-forward (Agy, Grok, Cursor CLI e App). Devolve (tratado, divergiu)."""
+def _semear_copia_antiga(estado, alvo, item_id, sessao, cursor_sync):
+    """A versao anterior fica ao lado da nova (foi continuada na outra IA): guarda ate onde ela ja entrou no Claude,
+    para a proxima rodada levar so o que vier depois."""
+    estado["copias_antigas"].setdefault(f"{alvo}:{item_id}", dict(cursor_sync, sessao=sessao))
+
+
+def _aplicar_fast_forward(ctx, alvo_imp, sessao_origem, novos, origem, base_sync, rotulo_prefix, copia_antiga=None):
+    """Helper comum de fast-forward (Agy, Grok, Cursor CLI e App). Devolve (tratado, divergiu).
+    copia_antiga: registro da copia em estado["copias_antigas"] quando a fonte nao e a versao atual da sessao. Ai o
+    cursor vai para ele, e o registro da versao atual (alvo_imp) nao muda: ela nao tem esses turnos."""
+    if copia_antiga is not None:
+        return _avancar_copia_antiga(ctx, sessao_origem, novos, origem, base_sync["campos"], rotulo_prefix, copia_antiga)
     a, estado, cont, novas = ctx["a"], ctx["estado"], ctx["cont"], ctx["novas"]
     rec_imp = alvo_imp.get(sessao_origem)
     if a.seco:
@@ -509,6 +526,27 @@ def _aplicar_fast_forward(ctx, alvo_imp, sessao_origem, novos, origem, base_sync
     return False, True
 
 
+def _avancar_copia_antiga(ctx, sessao_origem, novos, origem, campos, rotulo_prefix, copia):
+    estado, cont = ctx["estado"], ctx["cont"]
+    if ctx["a"].seco:
+        cont[f"{rotulo_prefix} {'atualizadas' if linhagem.tem_conteudo(novos) else 'iguais'}"] += 1
+        return True, False
+    ctx["versao_cc"] = ctx.get("versao_cc") or para_claude.versao_claude()
+    status, _info = linhagem.tentar_avancar_claude(sessao_origem, None, None, novos, origem, ctx["versao_cc"])
+    if status == "depois":
+        cont[f"{rotulo_prefix} depois"] += 1
+        return True, False
+    if status == "divergiu":                      # a sessao do Claude foi apagada: a copia fica como esta
+        cont[f"{rotulo_prefix} apagadas_no_claude"] += 1
+        return True, False
+    copia.update(campos)
+    gravar_estado(estado)
+    if status == "avancou":
+        ctx["novas"].add(sessao_origem)
+    cont[f"{rotulo_prefix} {'atualizadas' if status == 'avancou' else 'iguais'}"] += 1
+    return True, False
+
+
 def _avancar_de_antigravity(ctx, base, cascade, sit, assin, imp_alvo):
     """Fast-forward quando copia do Claude foi continuada no Antigravity. Devolve (tratado, divergiu)."""
     sessao_imp, rec_imp = linhagem.achar_importada(imp_alvo, "cascade", cascade)
@@ -517,6 +555,11 @@ def _avancar_de_antigravity(ctx, base, cascade, sit, assin, imp_alvo):
     if not sessao_origem:
         return False, False
     passos_import, total, tam_imp, mt_imp = sit
+    copia = None
+    if not sessao_imp:                           # versao ja substituida, ou registro perdido: cursor proprio
+        copia = ctx["estado"]["copias_antigas"].setdefault(
+            f"{os.path.basename(base)}:{cascade}", {"sessao": sessao_origem})
+        rec_imp = copia if "ultimo_idx_sync" in copia else None
     desde_idx = rec_imp["ultimo_idx_sync"] if (rec_imp and "ultimo_idx_sync" in rec_imp) else (
         (passos_import - 1) if passos_import is not None else -1)
     novos = para_claude.ler_conversa_antigravity(cascade, base, desde_idx=desde_idx).turnos
@@ -524,7 +567,7 @@ def _avancar_de_antigravity(ctx, base, cascade, sit, assin, imp_alvo):
                  "marca_fallback": (tam_imp, mt_imp) if tam_imp is not None else None,
                  "campos": {"passos_sync": total, "ultimo_idx_sync": antigravity.ultimo_idx_feito(cascade, base),
                             "assin_sync": assin}}
-    return _aplicar_fast_forward(ctx, imp_alvo, sessao_origem, novos, "antigravity", base_sync, "a>c")
+    return _aplicar_fast_forward(ctx, imp_alvo, sessao_origem, novos, "antigravity", base_sync, "a>c", copia)
 
 
 def para_claude_(a, estado, cont, novas):
@@ -550,6 +593,10 @@ def para_claude_(a, estado, cont, novas):
                 cont["a>c iguais"] += 1
                 continue
             if not rec and rec_imp and rec_imp.get("assin_sync") == assin and not a.forcar:
+                cont["a>c iguais"] += 1
+                continue
+            copia = estado["copias_antigas"].get(f"{alvo}:{cascade}")
+            if not rec and not rec_imp and copia and copia.get("assin_sync") == assin and not a.forcar:
                 cont["a>c iguais"] += 1
                 continue
             if rec and para_claude.achar_sessao(rec["sessao"]) is None and not a.forcar:
@@ -672,6 +719,10 @@ def _avancar_de_grok(ctx, pasta, sid, m, assin):
     sessao_origem = sessao_imp or (linhagem.sessao_da_marca(m.get("sessao")) if m else None)
     if not sessao_origem:
         return False, False
+    copia = None
+    if not sessao_imp:                           # versao ja substituida: cursor proprio, nunca o da versao atual
+        copia = ctx["estado"]["copias_antigas"].setdefault(f"grok:{sid}", {"sessao": sessao_origem})
+        rec_imp = copia if "bytes_sync" in copia else None
     desde_byte = rec_imp["bytes_sync"] if (rec_imp and "bytes_sync" in rec_imp) else (m.get("bytes_updates", 0) if m else 0)
     tam_upd = os.path.getsize(os.path.join(pasta, "updates.jsonl"))
     if tam_upd < desde_byte:
@@ -681,7 +732,7 @@ def _avancar_de_grok(ctx, pasta, sid, m, assin):
                  "marca_fallback": ((m["fonte_tamanho"], m["fonte_mtime"])
                                     if m and m.get("fonte_tamanho") is not None else None),
                  "campos": {"bytes_sync": tam_upd, "assin_sync": assin}}
-    return _aplicar_fast_forward(ctx, imp_g, sessao_origem, novos, "grok", base_sync, "g>c")
+    return _aplicar_fast_forward(ctx, imp_g, sessao_origem, novos, "grok", base_sync, "g>c", copia)
 
 
 def grok_para_claude(a, estado, cont, novas):
@@ -1000,8 +1051,11 @@ def _preparar_para_codex(a, estado, cont, srv, ctx, caminho, sessao):
     # a conversa antiga (divergida no Codex) continua ligada a esta sessao: o titulo dela vem daqui
     anteriores = list(anterior.get("anteriores") or []) + ([existente] if (versao_nova and not substituir) else [])
     nova_versao = anterior.get("versao", 0) + (1 if (versao_nova and not substituir) else 0)
+    semente = (existente, {"nativos_sync": anterior.get("nativos_sync", 0), "assin_sync": anterior.get("assin_sync")}
+               ) if (versao_nova and not substituir and anterior.get("id") == existente) else None
     return {"sessao": sessao, "prep": prep, "cwd": cwd, "titulo": conv.titulo, "marca": marca, "rotulo": rotulo,
-            "versao": nova_versao, "anteriores": anteriores, "turnos_claude": len(conv.turnos), "substituir": substituir}
+            "versao": nova_versao, "anteriores": anteriores, "turnos_claude": len(conv.turnos), "substituir": substituir,
+            "semente": semente}
 
 
 def _salvar_registro_codex(estado, p, tid):
@@ -1010,6 +1064,8 @@ def _salvar_registro_codex(estado, p, tid):
     anteriores = [x for x in p["anteriores"] if isinstance(x, str) and ID_RE.match(x)][-50:]
     if anteriores:
         rec["anteriores"] = anteriores
+    if p.get("semente") and p["semente"][0] != tid:
+        _semear_copia_antiga(estado, "codex", p["semente"][0], p["sessao"], p["semente"][1])
     estado["importadas_codex"][p["sessao"]] = rec
 
 
@@ -1070,7 +1126,7 @@ def _atualizar_nome_codex(srv, tid, atual, titulo_antigo, titulo):
 # ---------------------------------------------------------------- Codex -> Claude
 def _origens_codex(estado):
     """{id de conversa do Codex: sessao do Claude de onde ela foi importada}, incluindo as versoes antigas."""
-    origem = {}
+    origem = {k.split(":", 1)[1]: v["sessao"] for k, v in estado["copias_antigas"].items() if k.startswith("codex:")}
     for s, v in estado["importadas_codex"].items():
         for x in [*(v.get("anteriores") or []), v["id"]]:
             origem[x] = s
@@ -1156,6 +1212,25 @@ def _avancar_de_codex(ctx, tid, atual, th, assin, sessao_imp, rec_imp):
     return False, True, None
 
 
+def _avancar_copia_antiga_codex(ctx, tid, atual, th, assin, sessao_origem):
+    estado, cont = ctx["estado"], ctx["cont"]
+    copia = estado["copias_antigas"].setdefault(f"codex:{tid}", {"sessao": sessao_origem})
+    if not ctx["a"].forcar and (copia.get("atualizado_sync") == atual or
+                                (copia.get("assin_sync") == assin and "nativos_sync" in copia)):
+        if not ctx["a"].seco:
+            copia["atualizado_sync"] = atual
+        cont["x>c iguais"] += 1
+        return None
+    # sem cursor (copia de antes de 21/12/2026): le tudo; o que ja esta no Claude sai pela hora e pelo texto
+    ja = copia["nativos_sync"] if isinstance(copia.get("nativos_sync"), int) else 0
+    novos, total = codex.turnos_novos_desde(th, ja)
+    sub = dict(ctx, novas=set())
+    _avancar_copia_antiga(sub, sessao_origem, novos, "codex",
+                          {"nativos_sync": total, "assin_sync": assin, "atualizado_sync": atual}, "x>c", copia)
+    ctx["versao_cc"] = sub.get("versao_cc")
+    return sessao_origem if sub["novas"] else None
+
+
 def _codex_para_claude_uma(ctx, tid, atual, sessao_origem):
     """Leva uma conversa do Codex para o Claude; devolve a sessao gravada ou None (contada)."""
     a, estado, cont, srv = ctx["a"], ctx["estado"], ctx["cont"], ctx["srv"]
@@ -1183,6 +1258,8 @@ def _codex_para_claude_uma(ctx, tid, atual, sessao_origem):
         tratado, _divergiu, av = _avancar_de_codex(ctx, tid, atual, th, assin, sessao_imp, rec_imp)
         if tratado:
             return av
+    if not rec and not sessao_imp and sessao_origem:   # versao antiga, ja substituida: entra no fim da original
+        return _avancar_copia_antiga_codex(ctx, tid, atual, th, assin, sessao_origem)
     conv = codex.conversa_de_thread(th)
     if _fica_de_fora(conv):
         vistas[tid] = atual
@@ -1673,6 +1750,10 @@ def _avancar_de_cursor_cli(ctx, pasta, aid, m, assin):
     sessao_origem = sessao_imp or (linhagem.sessao_da_marca(m.get("fonte")) if m else None)
     if not sessao_origem:
         return False, False
+    copia = None
+    if not sessao_imp:
+        copia = ctx["estado"]["copias_antigas"].setdefault(f"cursor:{aid}", {"sessao": sessao_origem})
+        rec_imp = copia if "conv_turnos_sync" in copia else None
     conv_cheia = cursor.ler_conversa(pasta)
     base_idx = rec_imp["conv_turnos_sync"] if (rec_imp and "conv_turnos_sync" in rec_imp) else (
         m.get("turnos", 0) * 2 if m else 0)
@@ -1680,7 +1761,8 @@ def _avancar_de_cursor_cli(ctx, pasta, aid, m, assin):
                  "marca_fallback": ((m["fonte_tamanho"], m["fonte_mtime"])
                                     if m and m.get("fonte_tamanho") is not None else None),
                  "campos": {"conv_turnos_sync": len(conv_cheia.turnos), "assin_sync": assin}}
-    return _aplicar_fast_forward(ctx, imp_u, sessao_origem, conv_cheia.turnos[base_idx:], "cursor", base_sync, "u>c")
+    return _aplicar_fast_forward(ctx, imp_u, sessao_origem, conv_cheia.turnos[base_idx:], "cursor", base_sync, "u>c",
+                                 copia)
 
 
 def _avancar_de_cursor_app(ctx, cid, dados, assin):
@@ -1691,6 +1773,10 @@ def _avancar_de_cursor_app(ctx, cid, dados, assin):
     sessao_origem = sessao_imp or linhagem.sessao_da_marca(marca_app.get("fonte"))
     if not sessao_origem:
         return False, False
+    copia = None
+    if not sessao_imp:
+        copia = ctx["estado"]["copias_antigas"].setdefault(f"cursor-app:{cid}", {"sessao": sessao_origem})
+        rec_imp = copia if "mensagens" in copia else None
     desde_cab = rec_imp["mensagens"] if rec_imp else (
         marca_app["mensagens"] if isinstance(marca_app.get("mensagens"), int) else 0)
     conv_novos, _ = cursor.ler_conversa_app(cid, desde_cabecalho=desde_cab)
@@ -1698,7 +1784,7 @@ def _avancar_de_cursor_app(ctx, cid, dados, assin):
     base_sync = {"padrao": {"id": cid, "versao": 0, "mensagens": total_msgs},
                  "marca_fallback": None,
                  "campos": {"mensagens": total_msgs, "assin_sync": assin}}
-    return _aplicar_fast_forward(ctx, imp_ua, sessao_origem, conv_novos.turnos, "cursor", base_sync, "u>c")
+    return _aplicar_fast_forward(ctx, imp_ua, sessao_origem, conv_novos.turnos, "cursor", base_sync, "u>c", copia)
 
 
 def cursor_para_claude(a, estado, cont, novas):
