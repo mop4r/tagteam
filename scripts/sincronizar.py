@@ -450,7 +450,7 @@ def _juntar_no_claude(ctx, rec, conv, origem, assin):
     if marca is not None and linhagem.marca_arquivo(caminho) == tuple(marca):
         return None
     ja = rec.get("turnos", 0)
-    novos = conv.turnos[ja:]
+    novos = linhagem.sem_os_que_ja_estao(caminho, rec["sessao"], conv.turnos[ja:])   # queda antes do estado
     # ATALHO: fonte que encolheu depois de juntar (rewind ou compactacao na outra IA) so traz o que passar do ponto
     # ja levado; trocar quando aparecer um caso real.
     if not linhagem.tem_conteudo(novos):

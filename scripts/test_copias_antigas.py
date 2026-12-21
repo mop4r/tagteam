@@ -172,3 +172,47 @@ class TestCodexSemCursor(TestCopiaAntigaCodex):
         self.voltar(estado, {self.TID1: th1}, 500)
         self.assertEqual(self.textos()[-4:], ["pergunta nova", "r nova", "continue", "r continue"])
         self.assertEqual(self.sessoes_claude(), [self.sessao])
+
+
+class TestTravaCasosDeBorda(unittest.TestCase):
+    def setUp(self):
+        import linhagem
+        self.linhagem = linhagem
+        self.raiz = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.raiz, True)
+        pasta = os.path.join(self.raiz, "C--w")
+        self.arq = para_claude.gravar_sessao(Conversa("x", turnos=[Turno("usuario", "oi", T0), Turno("assistente", "ola", T0)]),
+                                             "s1", pasta, pasta, "2.1.0", "codex")
+        p = mock.patch.object(para_claude, "projetos_claude", lambda: self.raiz)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def avancar(self, novos):
+        return self.linhagem.tentar_avancar_claude("s1", None, None, novos, "codex", "2.1.0")[0]
+
+    def textos(self):
+        return [t.texto for t in claude_jsonl.ler_conversa(self.arq, "s1").turnos]
+
+    def test_so_a_pergunta_tinha_entrado_a_resposta_entra(self):
+        from datetime import timedelta
+        t1 = T0 + timedelta(minutes=3)
+        self.assertEqual(self.avancar([Turno("usuario", "pergunta", t1)]), "avancou")
+        self.assertEqual(self.avancar([Turno("usuario", "pergunta", t1), Turno("assistente", "resposta", t1)]), "avancou")
+        self.assertEqual(self.textos(), ["oi", "ola", "pergunta", "resposta"])
+
+    def test_texto_longo_cortado_nao_entra_duas_vezes(self):
+        from datetime import timedelta
+        t1 = T0 + timedelta(minutes=4, microseconds=123456)
+        longo = "palavra " * 20000
+        novos = [Turno("usuario", longo, t1), Turno("assistente", "ok " * 20000, t1)]
+        self.assertEqual(self.avancar(novos), "avancou")
+        self.assertEqual(self.avancar(novos), "sem_novos")
+        self.assertEqual(len(self.textos()), 4)
+
+    def test_mesmo_texto_no_mesmo_segundo_em_outro_milissegundo_entra(self):
+        from datetime import timedelta
+        a = T0 + timedelta(minutes=6, milliseconds=50)
+        b = T0 + timedelta(minutes=6, milliseconds=910)
+        self.assertEqual(self.avancar([Turno("usuario", "continue", a), Turno("assistente", "r1", a)]), "avancou")
+        self.assertEqual(self.avancar([Turno("usuario", "continue", b), Turno("assistente", "r2", b)]), "avancou")
+        self.assertEqual(self.textos()[-4:], ["continue", "r1", "continue", "r2"])

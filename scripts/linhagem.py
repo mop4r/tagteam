@@ -47,15 +47,29 @@ def tem_conteudo(turnos):
 
 
 def _chave(t):
+    """(papel, comeco do texto, hora em ms). O comeco, e nao o texto todo: texto longo ganha marca de corte ao gravar e
+    outra ao reler. Milissegundo truncado, como o gravador escreve."""
     q = getattr(t, "quando", None)
-    return (t.papel, " ".join((t.texto or "").split()), int(q.timestamp())) if q else None
+    if q is None:
+        return None
+    ms = int(q.replace(microsecond=0).timestamp()) * 1000 + q.microsecond // 1000
+    return (t.papel, " ".join((t.texto or "").split())[:400], ms)
 
 
-def _sem_os_que_ja_estao(caminho, sessao, novos):
+def sem_os_que_ja_estao(caminho, sessao, novos):
     """Tira as trocas (pergunta e respostas dela) que ja estao na sessao com a mesma hora e o mesmo texto: rodada que
     caiu entre gravar a sessao e gravar o cursor, cursor perdido, copia antiga sem cursor. Texto igual em outra hora
-    ("continue") entra normal. Turno sem hora nunca e tirado."""
-    ja = {_chave(t) for t in claude_jsonl.ler_conversa(caminho, sessao).turnos} - {None}
+    ("continue") entra normal. Turno sem hora nunca e tirado. Pergunta que entrou sem resposta: so as respostas entram."""
+    turnos = claude_jsonl.ler_conversa(caminho, sessao).turnos
+    ja, respondida = set(), {}
+    for i, t in enumerate(turnos):
+        k = _chave(t)
+        if k is None:
+            continue
+        ja.add(k)
+        if t.papel == "usuario":
+            seguinte = turnos[i + 1] if i + 1 < len(turnos) else None
+            respondida[k] = respondida.get(k, False) or bool(seguinte and seguinte.papel == "assistente")
     if not ja:
         return novos
     trocas, saida = [], []
@@ -64,7 +78,11 @@ def _sem_os_que_ja_estao(caminho, sessao, novos):
             trocas.append([])
         trocas[-1].append(t)
     for troca in trocas:
-        if _chave(troca[0]) not in ja:
+        k = _chave(troca[0])
+        if troca[0].papel == "usuario" and k in respondida:
+            if not respondida[k]:
+                saida.extend(troca[1:])
+        elif k not in ja:
             saida.extend(troca)
     return saida
 
@@ -85,7 +103,7 @@ def tentar_avancar_claude(sessao_origem, turnos_base, marca_base, novos_turnos, 
     caminho = caminho or para_claude.achar_sessao(sessao_origem)
     if caminho is None or not os.path.isfile(caminho):
         return "divergiu", None
-    novos_turnos = _sem_os_que_ja_estao(caminho, sessao_origem, novos_turnos)
+    novos_turnos = sem_os_que_ja_estao(caminho, sessao_origem, novos_turnos)
     if not tem_conteudo(novos_turnos):
         return "sem_novos", None
     nova_marca = para_claude.acrescentar_turnos(caminho, sessao_origem, novos_turnos, versao_cc, origem,
