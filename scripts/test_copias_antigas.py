@@ -211,5 +211,14 @@ class TestTravaCasosDeBorda(unittest.TestCase):
         self.assertEqual(self.avancar([Turno("usuario", "continue", b), Turno("assistente", "r2", b)]), "avancou")
         self.assertEqual(self.textos()[-4:], ["continue", "r1", "continue", "r2"])
 
+    def test_fonte_sem_hora_por_mensagem_nao_perde_o_segundo_continue(self):
+        from datetime import timedelta
+        criada = T0 + timedelta(minutes=8)          # a fonte so tem a hora de criacao da conversa
+        self.assertEqual(self.avancar([Turno("usuario", "faz x", criada), Turno("assistente", "fiz x", criada),
+                                       Turno("usuario", "continue", criada), Turno("assistente", "r1", criada)]), "avancou")
+        self.assertEqual(self.avancar([Turno("usuario", "continue", criada), Turno("assistente", "r2", criada)]), "avancou")
+        self.assertEqual(self.textos()[-2:], ["continue", "r2"])
+
+
 if __name__ == "__main__":
     unittest.main()

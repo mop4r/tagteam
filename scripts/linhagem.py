@@ -59,12 +59,20 @@ def _chave(t):
 def sem_os_que_ja_estao(caminho, sessao, novos):
     """Tira as trocas (pergunta e respostas dela) que ja estao na sessao com a mesma hora e o mesmo texto: rodada que
     caiu entre gravar a sessao e gravar o cursor, cursor perdido, copia antiga sem cursor. Texto igual em outra hora
-    ("continue") entra normal. Turno sem hora nunca e tirado. Pergunta que entrou sem resposta: so as respostas entram."""
+    ("continue") entra normal. Turno sem hora nunca e tirado. Pergunta que entrou sem resposta: so as respostas entram.
+    Hora dividida por perguntas de textos diferentes nao e a hora da mensagem (fonte sem hora por mensagem cai na hora
+    de criacao da conversa): por ela nada e tirado, senao o segundo "continue" sumiria."""
     turnos = claude_jsonl.ler_conversa(caminho, sessao).turnos
+    textos_por_ms = {}
+    for t in [*turnos, *novos]:
+        k = _chave(t)
+        if k is not None and t.papel == "usuario":
+            textos_por_ms.setdefault(k[2], set()).add(k[1])
+    falsas = {ms for ms, textos in textos_por_ms.items() if len(textos) > 1}
     ja, respondida = set(), {}
     for i, t in enumerate(turnos):
         k = _chave(t)
-        if k is None:
+        if k is None or k[2] in falsas:
             continue
         ja.add(k)
         if t.papel == "usuario":
